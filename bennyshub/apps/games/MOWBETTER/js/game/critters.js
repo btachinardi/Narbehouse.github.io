@@ -7,7 +7,7 @@ import { build } from '../kit/build.js';
 import { MODELS } from '../content/models.js';
 import { blobShadow } from './actors.js';
 import { BLOCK } from '../content/world.js';
-import { blockCenter } from './world.js';
+import { blockCenter } from './terrain.js';
 
 const SPEED = { duck: 0.45, rabbit: 0.6 };
 
@@ -64,11 +64,12 @@ export class Critter {
     const moving = (mode === 'wander' || this.scare > 0) && this.rest <= 0;
     const p = t * (this.kind === 'rabbit' ? 9 : 7) + this.phase;
     const hop = this.kind === 'rabbit' ? Math.max(0, Math.sin(p)) * 0.12 : Math.abs(Math.sin(p)) * 0.03;
-    this.model.position.set(this.x, moving ? hop : 0, this.z);
+    const g = this.world.height(this.x, this.z);
+    this.model.position.set(this.x, g + (moving ? hop : 0), this.z);
     this.model.rotation.set(0, this.heading, this.kind === 'duck' && moving ? Math.sin(p) * 0.12 : 0);
     const head = this.made.parts.head;
     if (head) head.rotation.x = moving ? 0 : Math.sin(t * 1.5 + this.phase) * 0.25 + 0.2;
-    this.shadow.position.set(this.x, 0.02, this.z);
+    this.shadow.position.set(this.x, g + 0.04, this.z);
   }
 
   /** Obstacle shape for Mo's collision. */

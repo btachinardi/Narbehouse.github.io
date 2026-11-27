@@ -45,10 +45,22 @@ detail) and how it is shaded (`shade`: light bands, rim light, gloss, glow, patt
 opacity, outline). Parts never carry modelling settings of their own, so a new material
 changes every part made of it. A part can override one form value with `form: {...}`.
 
-## Grass and the world (`content/grass.js`, `content/world.js`)
+## Worlds (`content/worlds/`)
 
-- A grass type sets colours, height, `value` (coins per patch) and `toughness` (1 cuts in
-  one pass; higher needs more time under the deck).
+- `worlds/test.js` is a small world for quickly testing mechanics, progression, assets and
+  animations. Open it with `index.html?world=test`.
+- `worlds/main.js` is the real game world. Today it is a generated draft. A hand-made map
+  replaces it after the world design pass, written in the same shape.
+- `content/world.js` picks the world; each world keeps its own save. Big worlds grow grass
+  only near Mo and near the open land; the terrain height is cached per tile.
+
+## Grass and the world (`content/grass.js`, `content/worlds/*.js`)
+
+- A grass type sets colours, height, `value` (coins per patch) and `toughness`. Grass
+  tougher than Mo's cutting power slows Mo down while it cuts; Sharper Blades win it back.
+- Region borders blend: colours come from a per-block biome map sampled with a noisy edge
+  (`game/biomemap.js`). Hills, flat spots and pond bowls come from `game/terrain.js`; set how
+  hilly each block type is in the world's `TERRAIN`.
 - `MAP` is the world: one letter per 10 m block. Lawn letters are biomes; `H P F B` are
   landmarks. The layout is the progression: blocks open from `START`, cheapest biome
   first, nearest first, in growing groups per biome.

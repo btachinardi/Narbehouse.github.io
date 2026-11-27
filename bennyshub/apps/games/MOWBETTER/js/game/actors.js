@@ -24,6 +24,19 @@ export function blobShadow(radius) {
   return m;
 }
 
+const UP = new THREE.Vector3(0, 1, 0), tmpN = new THREE.Vector3(), yawQ = new THREE.Quaternion(), rollQ = new THREE.Quaternion();
+const Z = new THREE.Vector3(0, 0, 1);
+
+/** Lean a model onto the ground's slope (smoothly), facing `heading`, with an optional roll. */
+function standOn(model, tilt, target, world, x, z, heading, dt, roll = 0) {
+  const n = world.terrain ? world.terrain.normal(x, z) : [0, 1, 0];
+  target.setFromUnitVectors(UP, tmpN.set(n[0], n[1], n[2]));
+  tilt.slerp(target, Math.min(1, dt * 8));
+  model.quaternion.copy(tilt).multiply(yawQ.setFromAxisAngle(UP, heading));
+  if (roll) model.quaternion.multiply(rollQ.setFromAxisAngle(Z, roll));
+}
+export const groundAt = (world, x, z) => (world.height ? world.height(x, z) : 0);
+
 const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** Turn toward a point at `rate`, then step forward. Returns the distance left. */
@@ -65,6 +78,7 @@ export class Mower {
       wheels: { names: ['wheelF', 'wheelB'], radius: 0.2 },
     });
     this.lastX = 0; this.lastZ = 0;
+    this.tilt = new THREE.Quaternion(); this.tiltTarget = new THREE.Quaternion();
     this.shadow = blobShadow(0.9);
     scene.add(this.model, this.shadow);
     this.scene = scene;
@@ -87,8 +101,8 @@ export class Mower {
   save() { return { x: this.x, z: this.z, heading: this.heading }; }
 
   /** In a pond: the rescue owns Mo's position until rescued(). lift: how high Mo is held. */
-  startRescue() { this.rescue = true; this.lift = -0.22; this.stun = 0; }
-  rescued(heading) { this.rescue = false; this.lift = 0; this.heading = heading; this.pond = null; }
+  startRescue(level) { this.rescue = true; this.liftAbs = level - 0.32; this.stun = 0; }
+  rescued(heading) { this.rescue = false; this.liftAbs = null; this.heading = heading; this.pond = null; }
 
   /** Roll onto a pad's centre and stay there until undock(). */
   dockAt(x, z) { this.dock = { x, z, settled: false }; this.stun = 0; }
@@ -210,11 +224,13 @@ export class Mower {
     this.bump = Math.max(0, this.bump - dt * 2.5);
     const twirl = this.spin > 0 ? (1 - this.spin / 0.9) * Math.PI * 4 : 0;
     const hop = this.bump * this.bump * 0.35;
-    const bob = this.rescue && this.lift < 0 ? Math.sin(t * 3) * 0.04 : 0;
-    this.model.position.set(this.x, Math.abs(Math.sin(t * 14)) * 0.025 * (cutting ? 1 : 0.3) + hop + (this.lift || 0) + bob, this.z);
-    if (this.rescue) this.model.rotation.z = Math.sin(t * 2.2) * (this.lift < 0 ? 0.12 : 0.05);
-    else if (this.model.rotation.z) this.model.rotation.z = 0;
-    this.model.rotation.y = this.heading + twirl;
+    const floating = this.rescue && this.liftAbs !== null && this.liftAbs < groundAt(this.world, this.x, this.z) + 0.5;
+    const ground = this.liftAbs !== null && this.liftAbs !== undefined
+      ? this.liftAbs + (floating ? Math.sin(t * 3) * 0.04 : 0)
+      : groundAt(this.world, this.x, this.z) + Math.abs(Math.sin(t * 14)) * 0.025 * (cutting ? 1 : 0.3) + hop;
+    this.model.position.set(this.x, ground, this.z);
+    standOn(this.model, this.tilt, this.tiltTarget, this.world, this.x, this.z, this.heading + twirl, dt,
+      this.rescue ? Math.sin(t * 2.2) * (floating ? 0.12 : 0.05) : 0);
     this.model.scale.setScalar(Math.max(1, radius / 0.5) ** 0.35);
     this.deck.rotation.y += dt * (this.spin > 0 ? 60 : cutting ? 22 : 3);
     this.body.rotation.z = this.stun > 0 ? Math.sin(t * 22) * 0.08 : Math.sin(t * 9) * 0.015;
@@ -226,7 +242,8 @@ export class Mower {
     const lit = charged || zooming;
     this.bulb.scale.setScalar(lit ? 1.2 + 0.2 * Math.sin(t * 6) : 0.85);
     this.bulb.children[0].material.emissiveIntensity = lit ? 2.2 : 0.6;
-    this.shadow.position.set(this.x, 0.02, this.z);
+    this.shadow.position.set(this.x, groundAt(this.world, this.x, this.z) + 0.04, this.z);
+    this.shadow.visible = !this.rescue;
   }
 
   turbo() { this.spin = 0.9; this.bump = 0.6; this.rig.kickAll(4); }
@@ -251,6 +268,7 @@ export class Sheep {
     this.phase = rand.range(0, 10);
     this.belly = { golden: 0 };
     this.state = 'eat';
+    this.tilt = new THREE.Quaternion(); this.tiltTarget = new THREE.Quaternion();
   }
 
   get full() { return Object.values(this.belly).reduce((a, b) => a + b, 0); }
@@ -286,11 +304,13 @@ export class Sheep {
   animate(t, stats) {
     const p = t * 7 + this.phase;
     const eating = this.munch > 0 && this.state === 'eat';
-    this.model.position.set(this.x, eating ? 0 : Math.abs(Math.sin(p)) * 0.06, this.z);
-    this.model.rotation.set(eating ? 0.18 + Math.sin(p * 1.5) * 0.04 : 0, this.heading, 0);
+    const g = groundAt(this.field, this.x, this.z);
+    this.model.position.set(this.x, g + (eating ? 0 : Math.abs(Math.sin(p)) * 0.06), this.z);
+    standOn(this.model, this.tilt, this.tiltTarget, this.field, this.x, this.z, this.heading, 1 / 60);
+    if (eating) this.model.rotateX(0.18 + Math.sin(p * 1.5) * 0.04);
     const round = 1 + Math.min(1, this.full / stats.sheepBelly) * 0.25;
     this.model.scale.set(round, 1, round);
-    this.shadow.position.set(this.x, 0.02, this.z);
+    this.shadow.position.set(this.x, g + 0.04, this.z);
   }
 
   dispose() { this.scene.remove(this.model, this.shadow); }

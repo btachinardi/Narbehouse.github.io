@@ -2,72 +2,118 @@
  *
  * A block is a square grid of patches, CELL metres across, centred at (ox, oz) in the world.
  * Every method takes and returns world coordinates. A data texture holds each patch's
- * state (red: grass height, green: stripe direction, blue: golden). The ground shader paints
- * mowed stripes from it and the instanced blades read it in their vertex shader, so cutting
- * a patch is one texture write, however many blades stand on it. */
+ * state (red: grass height, green: stripe direction, blue: golden, alpha: no grass here).
+ * The ground shader paints mowed stripes from it and the instanced blades read it in their
+ * vertex shader, so cutting a patch is one texture write, however many blades stand on it.
+ * Colours come from the world's biome map (game/biomemap.js), so they blend across region
+ * borders; heights and slope shading come from the terrain (game/terrain.js). */
 import * as THREE from 'three';
 import { GRASS } from '../content/grass.js';
+import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
 
 export const CELL = 0.2;
 const GOLD = new THREE.Color('#ffd23f');
+export const SUN = new THREE.Vector3(-12, 22, 10).normalize();
+const MUD = new THREE.Color('#6b5a3a');
 
-const BLADE_VERT = /* glsl */`
-  uniform sampler2D uMask; uniform float uSize, uTime, uGrow, uHeight;
+const BLADE_VERT = BIOME_GLSL + /* glsl */`
+  uniform sampler2D uMask; uniform float uSize, uTime, uGrow, uHeight; uniform vec2 uOrigin;
   uniform vec4 uPush[4];
-  attribute vec4 aBlade;   // x, z, angle, height scale
-  varying float vY; varying float vCut; varying float vGold; varying float vStripe; varying float vShade;
+  attribute vec4 aBlade;   // x, z (local), angle, height scale
+  attribute vec2 aGround;  // ground height, slope light
+  varying float vY; varying float vCut; varying float vGold; varying float vStripe; varying float vShade; varying float vGlow;
+  varying vec3 vBase; varying vec3 vTip; varying vec3 vLight; varying vec3 vDark;
   void main() {
     vec2 uv = aBlade.xy / uSize + 0.5;
     vec4 m = texture2D(uMask, uv);
     float h = m.r;
     vCut = 1.0 - h; vGold = m.b; vStripe = m.g;
+    vec2 world = aBlade.xy + uOrigin;
+    vec4 tip = biomeAt(uBiomeTip, world);
+    vTip = tip.rgb; vGlow = tip.a; vBase = biomeAt(uBiomeBase, world).rgb;
+    vec4 light = biomeAt(uBiomeLight, world);
+    vLight = light.rgb; vDark = biomeAt(uBiomeDark, world).rgb;
+    // Where lawn meets plain ground the grass thins out along the same wobbling border.
+    float lawn = smoothstep(0.25, 0.75, light.a);
     // Alpha marks patches under ponds, rocks and pads: no blades there at all.
-    float tall = mix(0.07, uHeight * aBlade.w, h) * uGrow * (1.0 - step(0.5, m.a));
+    float tall = mix(0.07, uHeight * aBlade.w, h) * uGrow * (1.0 - step(0.5, m.a)) * lawn;
     vec3 p = position;
     vY = p.y;
     float c = cos(aBlade.z), s = sin(aBlade.z);
     p.xz = mat2(c, -s, s, c) * p.xz;
     p.y *= tall;
-    vec2 bend = vec2(sin(uTime * 1.6 + aBlade.x * 0.45 + aBlade.y * 0.3), cos(uTime * 1.3 + aBlade.y * 0.4)) * 0.09 * h;
+    vec2 bend = vec2(sin(uTime * 1.6 + world.x * 0.45 + world.y * 0.3), cos(uTime * 1.3 + world.y * 0.4)) * 0.09 * h;
     for (int i = 0; i < 4; i++) {
-      vec2 d = aBlade.xy - uPush[i].xy;
+      vec2 d = world - uPush[i].xy;
       float k = max(0.0, 1.0 - length(d) / max(0.001, uPush[i].z));
       bend += normalize(d + 0.0001) * k * k * 0.35 * uPush[i].w;
     }
     p.xz += bend * vY * vY * tall * 2.2;
     p.xz += aBlade.xy;
-    vShade = 0.82 + 0.18 * c;
+    p.y += aGround.x;
+    vShade = (0.82 + 0.18 * c) * aGround.y;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }`;
 
 const BLADE_FRAG = /* glsl */`
-  uniform vec3 uBase, uTip, uLight, uDark, uGold; uniform float uGlow;
-  varying float vY; varying float vCut; varying float vGold; varying float vStripe; varying float vShade;
+  uniform vec3 uGold; uniform float uGlow;
+  varying float vY; varying float vCut; varying float vGold; varying float vStripe; varying float vShade; varying float vGlow;
+  varying vec3 vBase; varying vec3 vTip; varying vec3 vLight; varying vec3 vDark;
   void main() {
-    vec3 tip = mix(uTip, uGold, vGold);
-    vec3 col = mix(uBase, tip, smoothstep(0.0, 1.0, vY));
-    vec3 stub = mix(uDark, uLight, vStripe);
+    vec3 tip = mix(vTip, uGold, vGold);
+    vec3 col = mix(vBase, tip, smoothstep(0.0, 1.0, vY));
+    vec3 stub = mix(vDark, vLight, vStripe);
     col = mix(col, stub, smoothstep(0.4, 1.0, vCut));
     col *= vShade * (0.72 + 0.28 * vY);
-    col += tip * vY * vY * (uGlow + vGold * 1.4) * (1.0 - vCut);
+    col += tip * vY * vY * (vGlow + vGold * 1.4) * (1.0 - vCut);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
+  }`;
+
+/** Shared by the lawn patches and the world's ground: slope light and pond mud. */
+export const GROUND_LIGHT = /* glsl */`
+  uniform vec3 uSun, uMud;
+  vec3 groundLight(vec3 col, vec3 n, float wet) {
+    col = mix(col, uMud, smoothstep(0.15, 0.6, wet));
+    return col * (0.62 + 0.48 * max(dot(normalize(n), uSun), 0.0));
   }`;
 
 const GROUND_VERT = /* glsl */`
-  varying vec2 vWorld;
-  void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+  attribute float aWet;
+  varying vec2 vWorld; varying vec3 vN; varying float vWet;
+  void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xz; vN = normal; vWet = aWet; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
-const GROUND_FRAG = /* glsl */`
-  uniform sampler2D uMask; uniform float uSize; uniform vec2 uOrigin; uniform vec3 uUnder, uLight, uDark;
-  varying vec2 vWorld;
+const GROUND_FRAG = BIOME_GLSL + GROUND_LIGHT + /* glsl */`
+  uniform sampler2D uMask; uniform float uSize; uniform vec2 uOrigin;
+  varying vec2 vWorld; varying vec3 vN; varying float vWet;
   void main() {
     vec2 uv = clamp((vWorld - uOrigin) / uSize + 0.5, 0.0, 1.0);
     vec4 m = texture2D(uMask, uv);
-    vec3 col = mix(mix(uDark, uLight, m.g), uUnder, m.r);
-    gl_FragColor = vec4(col, 1.0);
+    vec3 under = biomeAt(uBiomeBase, vWorld).rgb * 0.75;
+    vec3 col = mix(mix(biomeAt(uBiomeDark, vWorld).rgb, biomeAt(uBiomeLight, vWorld).rgb, m.g), under, m.r);
+    // Patches under ponds and rocks have no grass: show the bare, wet bank instead of stripes.
+    float bare = step(0.5, m.a);
+    gl_FragColor = vec4(groundLight(col, vN, max(vWet, bare * 0.45)), 1.0);
     #include <colorspace_fragment>
   }`;
+
+/** A ground mesh that follows the terrain: a grid of `size` metres, `segs` cells a side,
+ *  centred at (cx, cz) in the world, with slope normals and a pond-wetness attribute. */
+export function terrainGeometry(terrain, size, segs, cx = 0, cz = 0, lift = 0) {
+  const g = new THREE.PlaneGeometry(size, size, segs, segs);
+  g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position, wet = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
+    pos.setY(i, terrain.height(x, z) + lift);
+    wet[i] = terrain.wet(x, z);
+  }
+  g.setAttribute('aWet', new THREE.BufferAttribute(wet, 1));
+  g.computeVertexNormals();
+  return g;
+}
+
+export const groundUniforms = () => ({ uSun: { value: SUN }, uMud: { value: MUD } });
 
 function bladeGeometry() {
   const g = new THREE.InstancedBufferGeometry();
@@ -80,12 +126,13 @@ function bladeGeometry() {
 
 export class Field {
   /** @param grass a key of GRASS; @param size metres; @param origin [x, z] of the centre;
-   *  @param rand seeded rng; @param density blades per patch */
-  constructor(grass, size, origin, rand, density) {
+   *  @param rand seeded rng; @param density blades per patch; @param terrain game/terrain.js */
+  constructor(grass, size, origin, rand, density, terrain) {
     this.grassId = grass;
     this.grass = GRASS[grass];
     this.size = size;
     this.ox = origin[0]; this.oz = origin[1];
+    this.terrain = terrain;
     this.n = Math.round(size / CELL);
     const n = this.n;
     this.data = new Uint8Array(n * n * 4);
@@ -104,43 +151,44 @@ export class Field {
   }
 
   makeGround() {
-    const g = this.grass;
     this.groundMat = new THREE.ShaderMaterial({
       vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       uniforms: {
+        ...biomeUniforms(), ...groundUniforms(),
         uMask: { value: this.texture }, uSize: { value: this.size }, uOrigin: { value: new THREE.Vector2(this.ox, this.oz) },
-        uUnder: { value: new THREE.Color(g.base).multiplyScalar(0.75) },
-        uLight: { value: new THREE.Color(g.stripeLight) }, uDark: { value: new THREE.Color(g.stripeDark) },
       },
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(this.size, this.size), this.groundMat);
-    ground.position.y = 0.01;
-    ground.rotation.x = -Math.PI / 2;
-    this.group.add(ground);
+    const geo = terrainGeometry(this.terrain, this.size, 40, this.ox, this.oz, 0.02);
+    // Local to the block (the group sits at its centre); heights were sampled in world space.
+    this.group.add(new THREE.Mesh(geo, this.groundMat));
   }
 
   makeBlades(rand, density) {
-    const n = this.n, half = this.size / 2, max = this.total * density;
-    const blades = new Float32Array(max * 4);
+    const half = this.size / 2, max = this.total * density, t = this.terrain, nrm = [0, 1, 0];
+    const blades = new Float32Array(max * 4), ground = new Float32Array(max * 2);
     for (let i = 0; i < max; i++) {
-      blades[i * 4] = rand.range(-half, half);
-      blades[i * 4 + 1] = rand.range(-half, half);
+      const x = rand.range(-half, half), z = rand.range(-half, half);
+      blades[i * 4] = x; blades[i * 4 + 1] = z;
       blades[i * 4 + 2] = rand.range(0, Math.PI * 2);
       blades[i * 4 + 3] = rand.range(0.65, 1.25);
+      const wx = x + this.ox, wz = z + this.oz;
+      ground[i * 2] = t.height(wx, wz);
+      t.normal(wx, wz, nrm);
+      ground[i * 2 + 1] = 0.72 + 0.4 * Math.max(0, nrm[0] * SUN.x + nrm[1] * SUN.y + nrm[2] * SUN.z);
     }
     const geo = bladeGeometry();
     geo.setAttribute('aBlade', new THREE.InstancedBufferAttribute(blades, 4));
+    geo.setAttribute('aGround', new THREE.InstancedBufferAttribute(ground, 2));
     geo.instanceCount = max;
     this.maxBlades = max;
-    const g = this.grass;
     this.bladeMat = new THREE.ShaderMaterial({
       vertexShader: BLADE_VERT, fragmentShader: BLADE_FRAG, side: THREE.DoubleSide,
       uniforms: {
+        ...biomeUniforms(),
         uMask: { value: this.texture }, uSize: { value: this.size }, uTime: { value: 0 }, uGrow: { value: 0 },
-        uHeight: { value: g.height }, uPush: { value: this.push },
-        uBase: { value: new THREE.Color(g.base) }, uTip: { value: new THREE.Color(g.tip) },
-        uLight: { value: new THREE.Color(g.stripeLight) }, uDark: { value: new THREE.Color(g.stripeDark) },
-        uGold: { value: GOLD }, uGlow: { value: g.glow },
+        uOrigin: { value: new THREE.Vector2(this.ox, this.oz) },
+        uHeight: { value: this.grass.height }, uPush: { value: this.push }, uGold: { value: GOLD },
       },
     });
     this.blades = new THREE.Mesh(geo, this.bladeMat);

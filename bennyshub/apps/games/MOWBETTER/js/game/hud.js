@@ -66,7 +66,7 @@ export function createHud(camera) {
       labelEls = [...labels.children];
     }
     list.forEach((s, i) => {
-      const p = project(s.x, 3.1, s.z), el = labelEls[i];
+      const p = project(s.x, (s.y || 0) + 3.1, s.z), el = labelEls[i];
       el.hidden = !p.front;
       el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
     });
@@ -80,7 +80,7 @@ export function createHud(camera) {
     const m = game.mower, ex = game.stationLabels().filter(s => s.kind === 'extractor')
       .sort((a, b) => Math.hypot(a.x - m.x, a.z - m.z) - Math.hypot(b.x - m.x, b.z - m.z))[0];
     if (!ex) return;
-    const a = project(m.x, 1.6, m.z), b = project(ex.x, 0.5, ex.z);
+    const a = project(m.x, m.model.position.y + 1.6, m.z), b = project(ex.x, (ex.y || 0) + 0.5, ex.z);
     const ang = Math.atan2(b.y - a.y, b.x - a.x);
     el.style.transform = `translate(${a.x}px, ${a.y}px) translate(-50%, -50%) rotate(${ang}rad) translate(46px)`;
   }

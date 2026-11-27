@@ -84,23 +84,24 @@ export function createUI({ game, hud, audio, quality }) {
           // A line for a mechanic not bought yet: shown, greyed, so there is something to look forward to.
           const o = opener(line);
           list.push({ id: line.id, icon: '🔒', label: '???', note: `Opens with ${esc(o.line.name)}: ${esc(o.tier.name)}`, cls: 'line locked',
+            lane: laneOf(line, n, coins, o),
             speech: `A locked line. It opens when you buy ${o.tier.name}, in ${o.line.name}.`, action: () => speak(`This line opens when you buy ${o.tier.name}, in ${o.line.name}.`) });
           continue;
         }
         const stars = line.tiers.map((t, i) => (t.milestone ? 'star' : '') + (i < n.rank ? ' have' : i === n.rank ? ' next' : ''));
         if (n.done) {
-          list.push({ id: line.id, icon, label: line.name, note: 'All done!', tiers: stars, cls: 'line done',
+          list.push({ id: line.id, icon, label: line.name, note: 'All done!', tiers: stars, cls: 'line done', lane: laneOf(line, n, coins),
             speech: `${line.name}. All upgrades bought.`, action: () => speak(`${line.name} is all done.`) });
           continue;
         }
         const t = n.tier, can = n.cost <= coins, star = t.milestone ? '★ ' : '';
         list.push({ id: line.id, icon, label: line.name, note: `${star}${esc(t.name)}: ${esc(t.text)}`, value: `🪙 ${format(n.cost)}`,
-          tiers: stars, cls: 'line' + (can ? '' : ' cant') + (t.milestone ? ' milestone' : ''),
+          tiers: stars, cls: 'line' + (can ? '' : ' cant') + (t.milestone ? ' milestone' : ''), lane: laneOf(line, n, coins),
           speech: `${line.name}. Next, ${t.name}${t.milestone ? ', something new' : ''}. ${t.text} Costs ${format(n.cost)} coins.` +
             (can ? '' : ` You need ${format(n.cost - coins)} more.`),
           action: () => buyLine(line.id) });
       }
-      return { kicker: `🪙 ${format(coins)} coins`, title: 'Upgrades', items: list, layout: 'shop', speech: `Upgrades. You have ${format(coins)} coins.` };
+      return { kicker: `🪙 ${format(coins)} coins`, title: 'Upgrades', items: list, layout: 'lanes', coins, speech: `Upgrades. You have ${format(coins)} coins.` };
     },
 
     /** A milestone was bought: say what it does. The box will play its demo video one day. */
@@ -172,6 +173,79 @@ export function createUI({ game, hud, audio, quality }) {
     },
   };
 
+  /** What a lane shows: each tier as a node in one of five states, the next tier, and
+   *  whether the player can afford it. */
+  function laneOf(line, n, coins, opens = null) {
+    const icon = LINE_ICONS[line.icon] || '⭐';
+    const nodes = line.tiers.map((t, i) => ({
+      icon: t.icon || icon, milestone: !!t.milestone, name: t.name,
+      state: n.locked ? 'locked' : i < n.rank ? 'bought' : i === n.rank ? (n.cost <= coins ? 'can' : 'need') : 'later',
+    }));
+    return { icon, name: n.locked ? '???' : line.name, rank: n.rank, total: line.tiers.length, nodes, locked: !!n.locked, done: !!n.done,
+      next: n.tier ? { name: n.tier.name, text: n.tier.text, cost: n.cost, can: n.cost <= coins, milestone: !!n.tier.milestone } : null,
+      opens: opens ? `${opens.tier.name}, in ${opens.line.name}` : null };
+  }
+
+  /** The Upgrades screen: every Skill Line is a lane of nodes, side by side. The player scans
+   *  across the lanes (and Back), and choosing a lane buys its next node. Long lanes show a
+   *  window around the next node, so every lane fits on screen. */
+  function renderLanes(spec) {
+    const el = $('overlay');
+    el.hidden = false;
+    el.className = 'layout-lanes';
+    const WINDOW = 6;
+    const laneHtml = (it, n) => {
+      const L = it.lane;
+      const from = Math.max(0, Math.min(L.rank - 2, L.total - WINDOW)), to = Math.min(L.total, from + WINDOW);
+      const nodes = L.nodes.slice(from, to).map((nd, i) => {
+        const idx = from + i, price = nd.state === 'can' || nd.state === 'need' ? `<span class="price">🪙 ${format(L.next.cost)}</span>` : '';
+        return `<li class="node ${nd.state}${nd.milestone ? ' milestone' : ''}" title="${esc(nd.name)}">
+          <span class="disc"><span class="glyph">${nd.state === 'locked' ? '🔒' : nd.icon}</span></span>
+          ${nd.state === 'can' ? '<span class="plus">+</span>' : ''}${nd.state === 'bought' ? '<span class="tick">✓</span>' : ''}${price}
+        </li>`;
+      }).join('');
+      const more = to < L.total ? `<li class="more">+${L.total - to} more</li>` : '';
+      const badge = L.next?.can ? '<span class="badge">+</span>' : '';
+      return `<button type="button" class="item lane ${L.locked ? 'locked' : ''} ${L.done ? 'done' : ''} ${L.next?.can ? 'afford' : ''}" data-n="${n}">
+        <span class="head"><span class="hicon">${L.locked ? '🔒' : L.icon}</span><span class="hname">${esc(L.name)}</span>
+          <span class="hcount">${L.locked ? 'locked' : `${L.rank} / ${L.total}`}</span>${badge}</span>
+        <ol class="chain">${from > 0 ? `<li class="more">${from} bought</li>` : ''}${nodes}${more}</ol>
+      </button>`;
+    };
+    const back = spec.items[0];
+    el.innerHTML = `<div class="card lanes-card">
+      <div class="lanes-top">
+        <button type="button" class="item back ${back.primary ? 'primary' : ''}" data-n="0"><span class="icon">${back.icon}</span><span class="label">${esc(back.label)}</span></button>
+        <h1>Upgrades</h1>
+        <div class="wallet"><span class="coin"></span>${format(spec.coins)}</div>
+      </div>
+      <div class="lanes">${spec.items.slice(1).map((it, i) => laneHtml(it, i + 1)).join('')}</div>
+      <div class="detail" id="laneDetail" aria-live="polite">Pick a lane to see its next upgrade.</div>
+      <div id="cardStatus" class="status"></div>
+      <div class="lanes-legend"><span><i class="node bought"></i>Bought</span><span><i class="node can"></i>Can buy</span>
+        <span><i class="node need"></i>Need coins</span><span><i class="node later"></i>Later</span><span><i class="node later milestone"></i>Unlocks something</span>
+        <span><i class="node locked"></i>Locked</span><span class="keys">${legend()}</span></div>
+    </div>`;
+    el.querySelectorAll('.item').forEach(b => {
+      const n = Number(b.dataset.n);
+      b.addEventListener('pointerenter', () => point(n));
+      b.addEventListener('click', () => pick(n));
+    });
+  }
+
+  /** The detail line under the lanes follows the highlight. */
+  function showLaneDetail(n) {
+    const el = $('laneDetail'), it = items[n];
+    if (!el || !it) return;
+    const L = it.lane;
+    if (!L) { el.innerHTML = 'Back to mowing.'; return; }
+    if (L.locked) { el.innerHTML = `<b>Locked.</b> Opens when you buy ${esc(L.opens)}.`; return; }
+    if (L.done) { el.innerHTML = `<b>${esc(L.name)}</b>: all done!`; return; }
+    const x = L.next;
+    el.innerHTML = `<b>${esc(L.name)}</b> → ${x.milestone ? '★ ' : ''}<b>${esc(x.name)}</b>: ${esc(x.text)}
+      <span class="${x.can ? 'ok' : 'short'}">🪙 ${format(x.cost)}${x.can ? '' : ` · need ${format(x.cost - game.run.coins)} more`}</span>`;
+  }
+
   function backItem(action) { return { id: 'back', icon: '←', label: 'Back', speech: 'Back', action }; }
 
   /** A destructive item: the first select arms it, a second select within a few seconds does it. */
@@ -185,6 +259,7 @@ export function createUI({ game, hud, audio, quality }) {
   }
 
   function render(spec) {
+    if (spec.layout === 'lanes') return renderLanes(spec);
     const el = $('overlay');
     el.hidden = false;
     el.className = 'layout-' + (spec.layout || 'col');
@@ -264,6 +339,7 @@ export function createUI({ game, hud, audio, quality }) {
       onHighlight(item, state) {
         if (state.suspended) return;
         $('overlay').querySelectorAll('.item').forEach(b => b.classList.remove('lit', 'paused'));
+        if (screen === 'shop') showLaneDetail(item ? item.n : -1);
         if (item?.element) {
           item.element.classList.add('lit');
           item.element.classList.toggle('paused', !!state.braked);

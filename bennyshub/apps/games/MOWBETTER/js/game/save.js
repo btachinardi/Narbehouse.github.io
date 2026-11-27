@@ -1,7 +1,9 @@
 /** Settings and the saved run, in localStorage under the `mowbetter-` prefix. Access settings
  *  (Auto Scan, scan speed, voice) are not here: they belong to the hub's shared managers.
  *  Storage can be missing or full; every call copes and the game still plays. */
-const KEY_SETTINGS = 'mowbetter-settings', KEY_RUN = 'mowbetter-run', VERSION = 1;
+import { WORLD_NAME } from '../content/world.js';
+// Settings are shared; each world (main, test) keeps its own saved game.
+const KEY_SETTINGS = 'mowbetter-settings', KEY_RUN = 'mowbetter-run-' + WORLD_NAME, VERSION = 1;
 
 const DEFAULTS = {
   camera: 'follow',  // follow: high behind Mo | top: the whole lawn from above

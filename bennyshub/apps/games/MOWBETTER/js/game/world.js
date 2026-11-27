@@ -3,39 +3,50 @@
  *  fence between them pops away. Nobody is ever moved to another map.
  *
  *  Grass exists as a Field for every open block and every lawn block touching one, so the
- *  next land is visible, uncut, over the fence. Blocks further out are wild meadow ground. */
+ *  next land is visible, uncut, over the fence. Blocks further out grow sparser grass.
+ *  The land has hills and pond bowls (game/terrain.js); everything placed here sits on it. */
 import * as THREE from 'three';
-import { Field, CELL } from './field.js';
+import { Field, CELL, terrainGeometry, groundUniforms, GROUND_LIGHT } from './field.js';
+import { createTerrain, blockCenter, stationPlaces } from './terrain.js';
+import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
 import { FENCE_INSET, blobShadow } from './actors.js';
 import { build } from '../kit/build.js';
 import { rng } from '../kit/noise.js';
 import { MODELS } from '../content/models.js';
 import { GRASS } from '../content/grass.js';
-import { MAP, START, BIOMES, BLOCK, STATIONS, FEATURES } from '../content/world.js';
+import { MAP, START, BIOMES, BLOCK, FEATURES } from '../content/world.js';
 
 const COLS = MAP[0].length, ROWS = MAP.length;
 const key = (c, r) => c + ',' + r;
 const DIRS = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
 
-/** A round, gently shimmering water surface. */
-function makeWater(radius, squash = 1) {
-  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+/** A pond's water: a see-through, gently shimmering disc at the pond's water level. The
+ *  bowl under it shows through, darker toward the middle, with a pale ring where it meets
+ *  the bank. */
+function makeWater(radius) {
+  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, 56), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uR: { value: radius } },
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform float uTime; varying vec2 vP;
+    fragmentShader: `uniform float uTime, uR; varying vec2 vP;
       void main(){ float w = sin(vP.x*1.3+uTime*1.2)*sin(vP.y*1.1-uTime)*0.5+0.5;
-        vec3 c = mix(vec3(0.17,0.55,0.86), vec3(0.42,0.80,0.98), smoothstep(0.75,0.95,w));
-        float edge = smoothstep(0.85,1.0,length(vP)/${radius.toFixed(2)});
-        gl_FragColor = vec4(mix(c, vec3(0.75,0.93,1.0), edge),1.);
+        float d = length(vP) / uR;
+        vec3 deep = vec3(0.10,0.42,0.72), shallow = vec3(0.36,0.74,0.95);
+        vec3 c = mix(deep, shallow, smoothstep(0.2, 0.9, d));
+        c = mix(c, vec3(0.62,0.88,1.0), smoothstep(0.78,0.95,w) * 0.6);
+        float foam = smoothstep(0.86, 0.93, d) * (1.0 - smoothstep(0.96, 1.0, d));
+        c = mix(c, vec3(0.92,0.98,1.0), foam * 0.8);
+        float a = mix(0.85, 0.55, smoothstep(0.5, 0.95, d)) * (1.0 - smoothstep(0.97, 1.0, d));
+        gl_FragColor = vec4(c, max(a, foam * 0.9));
         #include <colorspace_fragment>
       }`,
   }));
   water.rotation.x = -Math.PI / 2;
-  water.scale.set(1, squash, 1);
+  water.renderOrder = 2;
   return water;
 }
 
-export const blockCenter = (c, r) => [(c - (COLS - 1) / 2) * BLOCK, (r - (ROWS - 1) / 2) * BLOCK];
+export { blockCenter };
 export const biomeAt = (c, r) => BIOMES[(MAP[r] || '')[c]] || null;
 
 /** Unlock order: from the start, always the open-touching lawn block with the cheapest
@@ -87,6 +98,8 @@ export class World {
     this.waters = [];
     this.obstacles = [];               // still things: { x, z, r, kind: 'pond' | 'rock', block }
     this.critterSpots = [];            // { block, model, count }: the game spawns the animals
+    this.terrain = createTerrain(seed);
+    this.height = (x, z) => this.terrain.height(x, z);
     this.makeGround();
     this.makeLandmarks();
     this.makeFeatures();
@@ -97,7 +110,7 @@ export class World {
     const r = rng(this.seed + 9);
     const add = (id, x, z, rot = 0) => {
       const obj = build(MODELS[id], { seed: r.int(1, 1e7) }).root;
-      obj.position.set(x, 0, z); obj.rotation.y = rot;
+      obj.position.set(x, this.height(x, z), z); obj.rotation.y = rot;
       this.group.add(obj);
       return obj;
     };
@@ -105,13 +118,8 @@ export class World {
       const [bx, bz] = blockCenter(...f.block), k = key(...f.block);
       if (f.kind === 'pond') {
         const x = bx + f.at[0], z = bz + f.at[1];
-        const water = makeWater(f.radius);
-        water.position.set(x, 0.05, z);
-        this.group.add(water);
-        this.waters.push(water);
-        for (let i = 0; i < 3; i++) { const a = r.range(0, 6.3), d = r.range(0, f.radius * 0.6); add('lily', x + Math.cos(a) * d, z + Math.sin(a) * d).position.y = 0.08; }
-        const n = Math.round(f.radius * 5);
-        for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + r.range(-0.1, 0.1); const s = add('rock', x + Math.cos(a) * (f.radius + 0.15), z + Math.sin(a) * (f.radius + 0.15), r.range(0, 6)); s.scale.setScalar(0.45); }
+        const pond = this.terrain.pondAt(x, z);
+        this.addPondDressing(pond, r, add, 3);
         this.obstacles.push({ x, z, r: f.radius, kind: 'pond', block: k });
       }
       if (f.kind === 'rocks') for (let i = 0; i < f.count; i++) {
@@ -121,6 +129,24 @@ export class World {
         this.obstacles.push({ x, z, r: 0.55 * rock.scale.x, kind: 'rock', block: k });
       }
       if (f.kind === 'critters') this.critterSpots.push({ block: f.block, key: k, model: f.model, count: f.count });
+    }
+  }
+
+  /** Water, lily pads and a few stones on the bank of one pond. */
+  addPondDressing(pond, r, add, lilies) {
+    const water = makeWater(pond.r * 1.08);
+    water.position.set(pond.x, pond.level, pond.z);
+    this.group.add(water);
+    this.waters.push(water);
+    for (let i = 0; i < lilies; i++) {
+      const a = r.range(0, 6.3), d = r.range(0, pond.r * 0.65);
+      add('lily', pond.x + Math.cos(a) * d, pond.z + Math.sin(a) * d).position.y = pond.level + 0.03;
+    }
+    const n = Math.round(pond.r * 3.2);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.28 + r.range(-0.2, 0.2), d = pond.r * r.range(1.18, 1.3);
+      const s = add('rock', pond.x + Math.cos(a) * d, pond.z + Math.sin(a) * d, r.range(0, 6));
+      s.scale.setScalar(r.range(0.35, 0.6));
     }
   }
 
@@ -134,27 +160,32 @@ export class World {
   }
 
   /* ── building ─────────────────────────────────────────────────────────── */
+  /** One ground mesh for the whole world, following the terrain, coloured from the biome map
+   *  so wild ground blends across borders the same way the grass does. */
   makeGround() {
-    const base = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshBasicMaterial({ color: '#4c9a3a' }));
-    base.rotation.x = -Math.PI / 2; base.position.y = -0.02;
-    this.group.add(base);
-    // Each block gets its own patch of wild ground in its biome colour, under any grass.
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-      const b = biomeAt(c, r), ch = MAP[r][c];
-      const color = b ? GRASS[b.grass].wild : ch === 'P' ? '#3f9a35' : '#4a9b3c';
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(BLOCK, BLOCK), new THREE.MeshBasicMaterial({ color }));
-      m.rotation.x = -Math.PI / 2;
-      const [x, z] = blockCenter(c, r);
-      m.position.set(x, 0, z);
-      this.group.add(m);
-    }
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { ...biomeUniforms(), ...groundUniforms() },
+      vertexShader: `attribute float aWet; varying vec2 vWorld; varying vec3 vN; varying float vWet;
+        void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xz; vN = normal; vWet = aWet; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: BIOME_GLSL + GROUND_LIGHT + `varying vec2 vWorld; varying vec3 vN; varying float vWet;
+        void main() {
+          // Fine streaks and soft patches, so distant grass looks like grass and not paint.
+          float streak = biomeNoise(vec2(vWorld.x * 3.1 + vWorld.y * 1.3, vWorld.y * 0.7));
+          vec3 col = biomeAt(uBiomeWild, vWorld).rgb * (0.86 + 0.12 * biomeNoise(vWorld * 0.45) + 0.1 * streak);
+          gl_FragColor = vec4(groundLight(col, vN, vWet), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const W = COLS * BLOCK, H = ROWS * BLOCK, size = Math.max(W, H) + 110;
+    this.ground = new THREE.Mesh(terrainGeometry(this.terrain, size, Math.round(size * 1.6)), mat);
+    this.group.add(this.ground);
   }
 
   makeLandmarks() {
     const r = rng(this.seed + 5);
     const add = (id, x, z, rot = 0, params) => {
       const obj = build(MODELS[id], { seed: r.int(1, 1e7), params }).root;
-      obj.position.set(x, 0, z); obj.rotation.y = rot;
+      obj.position.set(x, this.height(x, z), z); obj.rotation.y = rot;
       this.group.add(obj);
       return obj;
     };
@@ -166,7 +197,7 @@ export class World {
       if (ch === 'F') for (let i = 0; i < 9; i++) {
         const tx = x + r.range(-4, 4), tz = z + r.range(-4, 4);
         add('tree', tx, tz, r.range(0, 6));
-        const s = blobShadow(1.3); s.position.set(tx, 0.015, tz); this.group.add(s);
+        const s = blobShadow(1.3); s.position.set(tx, this.height(tx, tz) + 0.04, tz); this.group.add(s);
       }
       if (ch === 'P' && !pondDone.has(key(col, row))) this.makePond(col, row, pondDone, r, add);
     }
@@ -182,39 +213,17 @@ export class World {
       const a = (i / 18) * Math.PI * 2, d = Math.max(w, h) + r.range(22, 40);
       const hill = add('hill', Math.cos(a) * d, Math.sin(a) * d, r.range(0, 6), { color: r.pick(['#5fbf4a', '#4fae4a', '#7acb55']) });
       hill.scale.setScalar(r.range(1.4, 2.4));
+      hill.position.y -= 1;
     }
   }
 
-  /** The pond fills every P block touching this one: water, lily pads and stones round it. */
+  /** The landmark pond across the P blocks: its bowl is in the terrain; add water and banks. */
   makePond(col, row, done, r, add) {
-    const cells = [], todo = [[col, row]];
-    while (todo.length) {
-      const [c, rr] = todo.pop();
-      if (done.has(key(c, rr)) || (MAP[rr] || '')[c] !== 'P') continue;
-      done.add(key(c, rr)); cells.push([c, rr]);
-      for (const [dc, dr] of Object.values(DIRS)) todo.push([c + dc, rr + dr]);
-    }
-    const xs = cells.map(([c, rr]) => blockCenter(c, rr));
-    const cx = xs.reduce((a, p) => a + p[0], 0) / xs.length, cz = xs.reduce((a, p) => a + p[1], 0) / xs.length;
-    const span = Math.sqrt(cells.length) * BLOCK;
-    const water = new THREE.Mesh(new THREE.CircleGeometry(span * 0.42, 48), new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
-      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: `uniform float uTime; varying vec2 vP;
-        void main(){ float w = sin(vP.x*1.3+uTime*1.2)*sin(vP.y*1.1-uTime)*0.5+0.5;
-          vec3 c = mix(vec3(0.17,0.55,0.86), vec3(0.42,0.80,0.98), smoothstep(0.75,0.95,w));
-          float edge = smoothstep(0.85,1.0,length(vP)/${(span * 0.42).toFixed(2)});
-          gl_FragColor = vec4(mix(c, vec3(0.75,0.93,1.0), edge),1.);
-          #include <colorspace_fragment>
-        }`,
-    }));
-    water.rotation.x = -Math.PI / 2; water.position.set(cx, 0.03, cz);
-    water.scale.set(1, 0.8, 1);
-    this.water = water;
-    this.group.add(water);
-    for (let i = 0; i < 9; i++) { const a = r.range(0, 6.3), d = r.range(0, span * 0.3); add('lily', cx + Math.cos(a) * d, cz + Math.sin(a) * d * 0.8).position.y = 0.06; }
-    for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.28, d = span * 0.44; add('rock', cx + Math.cos(a) * d, cz + Math.sin(a) * d * 0.82, r.range(0, 6)); }
+    for (let rr = 0; rr < ROWS; rr++) for (let c = 0; c < COLS; c++) if (MAP[rr][c] === 'P') done.add(key(c, rr));
+    const pond = this.terrain.ponds.find(p => p.landmark);
+    if (pond) this.addPondDressing(pond, r, add, 10);
   }
+
 
   /* ── open land ────────────────────────────────────────────────────────── */
   /** Open the first `count` blocks of the unlock order (a fresh game opens one). */
@@ -252,21 +261,29 @@ export class World {
     return blockCenter(c, r);
   }
 
-  /** Every lawn block has grass, so the whole world reads as overgrown from the first
-   *  flyover. Blocks away from the open land grow sparser, which keeps the blade count down. */
-  syncFields(snapshots) {
+  /** Grass grows on the open land, the blocks touching it, and blocks within a few blocks of
+   *  `near` (Mo), so the world can be big: the rest is wild ground until Mo comes close. In
+   *  a small world (the test world) every block gets grass at once. */
+  syncFields(snapshots, near = null) {
     const want = new Set();
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (biomeAt(c, r)) want.add(key(c, r));
+    const small = COLS * ROWS <= 64;
+    const [nc, nr] = near ? this.blockAt(near[0], near[1]) : [-99, -99];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      if (!biomeAt(c, r)) continue;
+      const k = key(c, r);
+      if (small || this.near(k) || Math.max(Math.abs(c - nc), Math.abs(r - nr)) <= 3) want.add(k);
+    }
     for (const k of want) {
       if (this.fields.has(k)) continue;
       const [c, r] = k.split(',').map(Number);
-      const f = new Field(biomeAt(c, r).grass, BLOCK, blockCenter(c, r), rng(this.seed + c * 131 + r * 977), this.density.max);
+      const f = new Field(biomeAt(c, r).grass, BLOCK, blockCenter(c, r), rng(this.seed + c * 131 + r * 977), this.density.max, this.terrain);
 
-      f.grow = this.open.size <= 1 ? 0 : 1;
+      f.grow = this.open.size <= 1 ? 0 : 0.6;
       if (snapshots[k]) { f.restore(snapshots[k]); f.grow = 1; }
       f.key = k; f.at = [c, r];
       for (const s of this.stations(true)) if (key(...s.block) === k) f.block(s.pad[0], s.pad[1], 1.25);
-      for (const o of this.obstacles) if (o.block === k) f.block(o.x, o.z, o.r + 0.1);
+      // Ponds keep a bare, muddy bank round the water so the dip into the bowl shows.
+      for (const o of this.obstacles) if (o.block === k) f.block(o.x, o.z, o.kind === 'pond' ? o.r * 1.16 : o.r + 0.1);
       this.fields.set(k, f);
       this.scene.add(f.group);
     }
@@ -302,8 +319,13 @@ export class World {
       for (let i = 0; i < count; i++) {
         const f = build(MODELS.fence, { seed: r.int(1, 1e7) }).root;
         const o = -line + step * (i + 0.5);
-        f.position.set(e.along === 'x' ? e.x + o : e.x, 0, e.along === 'x' ? e.z : e.z + o);
-        f.rotation.y = e.along === 'x' ? 0 : Math.PI / 2;
+        const fx = e.along === 'x' ? e.x + o : e.x, fz = e.along === 'x' ? e.z : e.z + o;
+        const ry = e.along === 'x' ? 0 : Math.PI / 2;
+        // Local +x of the section runs along (cos ry, -sin ry): tilt it to the slope there.
+        const ax = Math.cos(ry) * step / 2, az = -Math.sin(ry) * step / 2;
+        const rise = this.height(fx + ax, fz + az) - this.height(fx - ax, fz - az);
+        f.position.set(fx, this.height(fx, fz) - 0.03, fz);
+        f.rotation.set(0, ry, Math.atan2(rise, step));
         f.scale.x = step / 2.05;
         g.add(f);
       }
@@ -341,6 +363,23 @@ export class World {
     }
     return out;
   }
+  /** How hard the uncut grass under a deck of radius r pushes back, 0..1: the share of uncut
+   *  patches, each weighted by how far its toughness is above Mo's cutting power. */
+  resistance(x, z, r, power) {
+    // Sample along the front edge of the deck: the grass Mo is pushing into, not what's behind.
+    let sum = 0, n = 0;
+    const h = this.headingHint || 0;
+    for (let i = -3; i <= 3; i++) {
+      const a = h + i * 0.3, px = x + Math.sin(a) * r * 1.2, pz = z + Math.cos(a) * r * 1.2;
+      const f = this.fields.get(key(...this.blockAt(px, pz)));
+      n++;
+      if (!f || !this.open.has(f.key) || f.isCut(...f.cellAt(px, pz))) continue;
+      sum += Math.max(0, 1 - power / (f.grass.toughness ?? 1));
+    }
+    return sum / n;
+  }
+
+
   isCutAt(x, z) {
     const f = this.fields.get(key(...this.blockAt(x, z)));
     return !f || !this.open.has(f.key) || f.isCut(...f.cellAt(x, z));
@@ -377,26 +416,30 @@ export class World {
 
   /** Stations whose block is open (or all of them), with their pad and machine positions. */
   stations(all = false) {
-    return STATIONS.filter(s => all || this.open.has(key(...s.block))).map(s => {
-      const [x, z] = blockCenter(...s.block), [dx, dz] = DIRS[s.side];
-      const half = BLOCK / 2, inset = 1.5, along = s.along * (half - 2);
-      const padX = x + dx * (half - inset) + (dz ? along : 0), padZ = z + dz * (half - inset) + (dx ? along : 0);
-      const mX = x + dx * (half + 1.6) + (dz ? along : 0), mZ = z + dz * (half + 1.6) + (dx ? along : 0);
-      return { ...s, id: s.kind + ':' + s.block.join(','), pad: [padX, padZ], machine: [mX, mZ] };
-    });
+    return stationPlaces().filter(st => all || this.open.has(key(...st.block)));
   }
+
 
   snapshots() { const out = {}; for (const k of this.open) out[k] = this.fields.get(k).snapshot(); return out; }
 
   setDensity(fraction) { for (const f of this.fields.values()) f.setDensity(fraction * (this.near(f.key) ? 1 : 0.3)); }
   setPush(list) { for (const f of this.fields.values()) f.push.forEach((v, i) => { const p = list[i]; p ? v.set(p[0], p[1], p[2], 1) : v.set(0, 0, 0, 0); }); }
 
+  /** Let grass grow in around Mo as it travels (checked a few times a second). */
+  growNear(x, z) {
+    const b = this.blockAt(x, z).join(',');
+    if (b === this.lastNear) return;
+    this.lastNear = b;
+    const before = this.fields.size;
+    this.syncFields({}, [x, z]);
+    if (this.fields.size !== before) this.setDensity(this.density.fraction());
+  }
+
   update(dt, t) {
     for (const f of this.fields.values()) {
       f.grow = Math.min(1, (f.grow ?? 1) + dt * 0.8);
       f.update(t, 1 - (1 - f.grow) ** 3);
     }
-    if (this.water) this.water.material.uniforms.uTime.value = t;
     for (const w of this.waters) w.material.uniforms.uTime.value = t;
     for (let i = this.fencesHeld ? -1 : this.dying.length - 1; i >= 0; i--) {
       const d = this.dying[i]; d.t += dt;

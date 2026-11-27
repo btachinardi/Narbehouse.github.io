@@ -26,7 +26,6 @@ import { SCENES } from '../content/scenes.js';
 const SAVE_EVERY = 8;
 const DENSITY = { high: 5, standard: 4, low: 2 };
 export const DONE_AT = 0.96;      // share of the open land mowed that opens the next level
-const CUT_RATE = 3;               // height per second per point of power, before toughness
 
 export function format(n) {
   if (n < 1000) return String(Math.floor(n));
@@ -52,7 +51,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   let steer = 0, frozen = true, saveClock = 0, effectClock = 0, scrapeClock = 0, sellClock = 0, sold = 0;
   let goldenCount = 0, goldenClock = 0;
   let zoomLeft = 0, trailClock = 0, fullSaid = false, dock = null, rand = rng(1), snapCamera = true;
-  let camAngle = Math.PI, camLook = new THREE.Vector3();
+  let camAngle = Math.PI, camLook = new THREE.Vector3(), camGround = 0;
   const density = () => DENSITY[quality?.get?.().effective || 'high'] ?? 5;
   const rescue = createRescue(scene, { vfx, audio });
   let critters = [];
@@ -88,7 +87,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       const obj = def.kind === 'extractor' ? new Extractor(scene) : new Shop(scene);
       if (def.kind === 'extractor') obj.onGulp = ex => { vfx.play('gulp', { target: ex.machine, y: 2.2, color: dock?.flowing || '#7fd45a' }); };
       const radius = def.kind === 'extractor' ? PAD_RADIUS * stats.padScale : PAD_RADIUS;
-      obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius);
+      obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, world.height(...def.pad), world.height(...def.machine));
       stations.push({ id: def.id, kind: def.kind, def, obj });
     }
     for (const s of stations) if (s.kind === 'extractor') s.obj.radius = PAD_RADIUS * stats.padScale;
@@ -181,7 +180,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; saveNow(); events.openShop(); }
       return;
     }
-    if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z); dock.phase = 'pump'; dock.flowing = binColor(); return; }
+    if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z, world.height(mower.x, mower.z)); dock.phase = 'pump'; dock.flowing = binColor(); return; }
     if (s.obj.connected && (dock.heapClock = (dock.heapClock ?? 0) - dt) < 0) { dock.heapClock = Math.max(0.16, 0.55 / (stats.pump / 75)); mower.gulp(); }
     if (!s.obj.connected) return;
     let pull = stats.pump * dt;
@@ -228,7 +227,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       const b = batteries[i];
       b.t += dt;
       if (b.pull) { const k = Math.min(1, dt * 4); b.x += (mower.x - b.x) * k; b.z += (mower.z - b.z) * k; b.obj.position.x = b.x; b.obj.position.z = b.z; }
-      b.obj.position.y = 0.15 + Math.sin(b.t * 2.5) * 0.08;
+      b.obj.position.y = world.height(b.x, b.z) + 0.15 + Math.sin(b.t * 2.5) * 0.08;
       b.obj.rotation.y = b.t * 1.5;
       if (Math.hypot(b.x - mower.x, b.z - mower.z) < 0.8 + stats.cutRadius * 0.5) {
         scene.remove(b.obj); batteries.splice(i, 1);
@@ -288,7 +287,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     mower.pondMode = save.get('ponds') || 'rescue';
     for (const c of critters) c.update(dt, animals());
     mower.critters = critters.map(c => c.obstacle);
-    const moved = mower.update(dt, stats, boost, steer);
+    world.growNear(mower.x, mower.z);
+    const moved = mower.update(dt, stats, boost * toughGoing(), steer);
     if (moved.event === 'bonk') vfx.play('bonk', { target: mower.model, duration: 1.6 });
     if ((moved.event === 'bonk' || moved.event === 'slide') && mower.bumped?.critter) {
       if (moved.event === 'bonk' || !mower.bumped.critter.scare) vfx.play('startle', { target: mower.bumped.critter.model, kind: mower.bumped.critter.kind });
@@ -306,9 +306,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     }
     mower.bumped = null;
     if (moved.moving && !dock && binRoom() > 0) {
-      // Grass under the deck loses CUT_RATE of its height a second per point of power.
       const radius = stats.cutRadius * (zoomLeft > 0 && stats.zoomWide ? 2 : 1);
-      const cut = world.cut(mower.x, mower.z, radius, mower.stripe, stats.power * CUT_RATE * dt);
+      const cut = world.cut(mower.x, mower.z, radius, mower.stripe);
       if (cut.cells) {
         collect(cut);
         if ((effectClock -= dt) < 0) {
@@ -331,6 +330,15 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     updateSheep(dt);
     if ((saveClock += dt) > SAVE_EVERY) { saveClock = 0; saveNow(); }
     if (world.progress() >= DONE_AT) openNextBlock();
+  }
+
+  /** Tough grass slows Mo while the deck is in it, by how much tougher it is than Mo's cutting
+   *  power; meadow never slows Mo, and Sharper Blades win the speed back. */
+  function toughGoing() {
+    if (dock || binRoom() <= 0) return 1;
+    world.headingHint = mower.heading;
+    const resist = world.resistance(mower.x, mower.z, stats.cutRadius, stats.power);
+    return 1 - resist * 0.8;
   }
 
   function updateSheep(dt) {
@@ -401,8 +409,12 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       lookAt = new THREE.Vector3(cx + (mower.x - cx) * 0.3, 0, cz + (mower.z - cz) * 0.3);
     } else {
       if (!mower.stunned && !dock && !mower.rescue) camAngle += Math.atan2(Math.sin(mower.heading - camAngle), Math.cos(mower.heading - camAngle)) * (1 - Math.exp(-dt * (still ? 1.2 : 2.2)));
-      want = new THREE.Vector3(mower.x - Math.sin(camAngle) * 5.6, 5.8, mower.z - Math.cos(camAngle) * 5.6);
-      lookAt = new THREE.Vector3(mower.x + Math.sin(camAngle) * 2.5, 0, mower.z + Math.cos(camAngle) * 2.5);
+      // Height follows the ground, smoothed, so hills lift the camera without jolting it.
+      const g = world.height(mower.x, mower.z);
+      camGround += (g - camGround) * Math.min(1, dt * 2);
+      want = new THREE.Vector3(mower.x - Math.sin(camAngle) * 5.6, camGround + 5.8, mower.z - Math.cos(camAngle) * 5.6);
+      const lx = mower.x + Math.sin(camAngle) * 2.5, lz = mower.z + Math.cos(camAngle) * 2.5;
+      lookAt = new THREE.Vector3(lx, camGround * 0.5 + world.height(lx, lz) * 0.5, lz);
     }
     return { pos: want, look: lookAt };
   }
@@ -437,7 +449,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     get homing() { return !!mower?.home; },
     get docked() { return !!dock; },
     get batteries() { return batteries; },
-    stationLabels: () => stations.map(s => ({ kind: s.kind, x: s.obj.machine.position.x, z: s.obj.machine.position.z })),
+    stationLabels: () => stations.map(s => ({ kind: s.kind, x: s.obj.machine.position.x, y: s.obj.machine.position.y, z: s.obj.machine.position.z })),
     binTotal, binRoom: () => binRoom() / stats.capacity,
     setFrozen(v) { frozen = !!v; if (frozen) saveNow(); },
     /** -1 turn left, 0 straight, 1 turn right. */

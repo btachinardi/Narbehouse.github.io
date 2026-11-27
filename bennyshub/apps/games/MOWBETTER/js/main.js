@@ -23,7 +23,9 @@ async function boot() {
   const stage = createStage(document.getElementById('stage'), quality);
   const audio = createAudio();
   const hud = createHud(stage.camera);
-  const vfx = createVfx({ scene: stage.scene, camera: stage.camera, audio, hud, calm: () => save.get('motion') === 'reduced' });
+  let gameRef = null;
+  const vfx = createVfx({ scene: stage.scene, camera: stage.camera, audio, hud, calm: () => save.get('motion') === 'reduced',
+    ground: (x, z) => gameRef?.world?.height(x, z) ?? 0 });
   vfx.use(EFFECTS);
   let ui = null;
   const game = createGame(stage, { audio, quality, vfx, events: {
@@ -35,6 +37,7 @@ async function boot() {
     speak: text => ui.say(text),
     skipHint: on => ui.skipHint(on),
   } });
+  gameRef = game;
   ui = createUI({ game, hud, audio, quality });
   ui.init();
   document.getElementById('loading').hidden = true;

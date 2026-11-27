@@ -124,7 +124,7 @@ class Pool {
 const pick = (v, c) => (typeof v === 'function' ? v(c) : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
-export function createVfx({ scene, camera, audio, hud, calm }) {
+export function createVfx({ scene, camera, audio, hud, calm, ground = () => 0 }) {
   const pools = {};
   const pool = name => pools[name] || (pools[name] = new Pool(scene, name));
   const rings = [], punches = [], pending = [];
@@ -160,7 +160,7 @@ export function createVfx({ scene, camera, audio, hud, calm }) {
         const s = pick(l.speed ?? 2, c) * rnd(0.4, 1.2), spread = pick(l.spread ?? 1, c);
         const a = dir === undefined ? Math.random() * Math.PI * 2 : dir + rnd(-cone / 2, cone / 2);
         const hx = dir === undefined ? Math.cos(a) : Math.sin(a), hz = dir === undefined ? Math.sin(a) : Math.cos(a);
-        pool(l.shape || 'chip').add({ kind: 'burst', x: o.x, y: o.y, z: o.z, stretch: pick(l.stretch ?? 0.25, c),
+        pool(l.shape || 'chip').add({ kind: 'burst', x: o.x, y: o.y, z: o.z, floor: ground(o.x, o.z) + 0.03, stretch: pick(l.stretch ?? 0.25, c),
           vx: hx * s * spread, vy: pick(l.up ?? 2.5, c) * rnd(0.6, 1.3), vz: hz * s * spread,
           g: pick(l.gravity ?? 9, c), drag: l.drag ?? 1.6, rx: rnd(0, 6), ry: rnd(0, 6), spin: rnd(-14, 14),
           grow: pick(l.grow ?? 0, c), fade: l.fade || 'shrink',
@@ -192,7 +192,7 @@ export function createVfx({ scene, camera, audio, hud, calm }) {
       const mat = new THREE.MeshBasicMaterial({ color: col.set(pick(l.color ?? '#ffe066', c)).multiplyScalar(pick(l.glow ?? 2.5, c)), transparent: true, depthWrite: false });
       const m = new THREE.Mesh(ringGeometry(width), mat);
       m.rotation.x = Math.PI / 2;
-      m.position.set(o.x, l.offset || l.y !== undefined ? o.y : 0.25, o.z);
+      m.position.set(o.x, l.offset || l.y !== undefined ? o.y : ground(o.x, o.z) + 0.25, o.z);
       scene.add(m);
       rings.push({ m, life: 0, max: pick(l.life ?? 0.6, c), radius: pick(l.radius ?? 2, c) });
     },
@@ -226,7 +226,7 @@ export function createVfx({ scene, camera, audio, hud, calm }) {
         if (it.kind === 'burst') {
           it.vy -= it.g * dt;
           it.vx *= 1 - it.drag * dt; it.vz *= 1 - it.drag * dt; if (it.g <= 0) it.vy *= 1 - it.drag * dt;
-          it.x += it.vx * dt; it.y = Math.max(0.03, it.y + it.vy * dt); it.z += it.vz * dt;
+          it.x += it.vx * dt; it.y = Math.max(it.floor ?? 0.03, it.y + it.vy * dt); it.z += it.vz * dt;
           tmp.position.set(it.x, it.y, it.z);
           const out = 1 - Math.max(0, (k - 0.6) / 0.4);
           scale *= 1 + it.grow * k;

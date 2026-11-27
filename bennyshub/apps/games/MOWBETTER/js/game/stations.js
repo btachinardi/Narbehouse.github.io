@@ -39,12 +39,12 @@ class Station {
     this.pulse = 0;
   }
 
-  /** Put the pad at (x, z) and the machine diagonally outside the fence corner. */
-  place(x, z, cornerX, cornerZ, radius) {
-    this.x = x; this.z = z; this.radius = radius;
-    this.pad.position.set(x, 0, z);
+  /** Put the pad at (x, z) and the machine just over the fence; y values from the terrain. */
+  place(x, z, cornerX, cornerZ, radius, padY = 0, machineY = 0) {
+    this.x = x; this.z = z; this.radius = radius; this.y = padY;
+    this.pad.position.set(x, padY, z);
     this.pad.scale.set(radius, 1, radius);
-    this.machine.position.set(cornerX, 0, cornerZ);
+    this.machine.position.set(cornerX, machineY, cornerZ);
     this.machine.rotation.y = Math.atan2(x - cornerX, z - cornerZ);
     this.inside = false;
   }
@@ -85,12 +85,12 @@ export class Extractor extends Station {
   }
 
   /** Lay the pipe along a Bezier track: up out of the nozzle, over the fence, down onto Mo. */
-  connect(mx, mz) {
+  connect(mx, mz, my = 0) {
     this.release();
     const nozzle = new THREE.Vector3();
     this.made.parts.nozzle.getWorldPosition(nozzle);
     nozzle.y += 0.12;
-    const end = new THREE.Vector3(mx, 0.95, mz);
+    const end = new THREE.Vector3(mx, my + 0.95, mz);
     const toward = end.clone().sub(nozzle).setY(0).multiplyScalar(0.25);
     this.track = bezierTrack([
       nozzle,
