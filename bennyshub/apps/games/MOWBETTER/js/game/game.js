@@ -9,7 +9,8 @@
 import * as THREE from 'three';
 import { World, blockCenter } from './world.js';
 import { Mower, Sheep } from './actors.js';
-import { Extractor, Shop, PAD_RADIUS } from './stations.js';
+import { Extractor, Shop, Building, PAD_RADIUS } from './stations.js';
+import { GEAR, gearAt, applyGear, gearLook } from '../content/gear.js';
 import { Critter } from './critters.js';
 import { createRescue } from './rescue.js';
 import { createRailway } from './railway.js';
@@ -73,8 +74,9 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     railway = createRailway(scene, world, { vfx, audio, onWait: () => narrator.first('trainWait') });
     narrator.bind(r.said);
     railway.setOpen(world.level + 1, false);
-    stats = statsFor(r.ranks);
+    stats = applyGear(statsFor(r.ranks), r.gear);
     if (!mower) mower = new Mower(scene, world);
+    mower.setLook(gearLook(r.gear));
     const [sx, sz] = blockCenter(...START);
     mower.reset(world, r.mower, [sx, sz + 1.5]);
     rand = rng(r.seed + 1);
@@ -92,7 +94,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     const live = new Set(stations.map(s => s.id));
     for (const def of world.stations()) {
       if (live.has(def.id)) continue;
-      const obj = def.kind === 'extractor' ? new Extractor(scene) : new Shop(scene);
+      const obj = def.kind === 'extractor' ? new Extractor(scene) : def.kind === 'shop' ? new Shop(scene) : new Building(scene, def.kind);
       if (def.kind === 'extractor') obj.onGulp = ex => { vfx.play('gulp', { target: ex.machine, y: 2.2, color: dock?.flowing || '#7fd45a' }); };
       const radius = def.kind === 'extractor' ? PAD_RADIUS * stats.padScale : PAD_RADIUS;
       obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, padHeight(def.pad, radius), world.height(...def.machine));
@@ -194,6 +196,10 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; narrator.first('shop'); saveNow(); events.openShop(); }
       return;
     }
+    if (s.kind !== 'extractor') {
+      if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; saveNow(); events.openGear(s.kind); }
+      return;
+    }
     if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z, world.height(mower.x, mower.z)); dock.phase = 'pump'; dock.flowing = binColor(); narrator.first('dock'); return; }
     if (s.obj.connected && (dock.heapClock = (dock.heapClock ?? 0) - dt) < 0) { dock.heapClock = Math.max(0.16, 0.55 / (stats.pump / 75)); mower.gulp(); }
     if (!s.obj.connected) return;
@@ -275,7 +281,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (!world) return;
     world.update(dt, t);
     if (!frozen && run) simulate(dt);
-    for (const s of stations) s.obj.animate(dt, t, s.kind === 'extractor' ? binTotal() > 0 : canAffordAny(),
+    for (const s of stations) s.obj.animate(dt, t, s.kind === 'extractor' ? binTotal() > 0 : s.kind === 'shop' ? canAffordAny() : canAffordGear(s.kind),
       dock?.station === s && dock.phase === 'pump' ? dock.flowing : null, stats.pump / 75);
     const load = run ? binTotal() / stats.capacity : 0;
     mower.animate(dt, t, { cutting: !frozen && !dock && binRoom() > 0, radius: stats.cutRadius, load, color: binColor(),
@@ -283,7 +289,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     sheep.forEach(s => s.animate(t, stats));
     critters.forEach(c => c.animate(t, animals()));
     railway?.update(dt, t, run ? mower : null, frozen || !run);
-    if (!frozen && run && !director.playing) narrator.update(dt);
+    if (!frozen && run && !director.playing) narrator.update(dt); else narrator.pause();
     rescue.update(dt, t);
     world.setPush([[mower.x, mower.z, stats.cutRadius + 0.6], ...sheep.slice(0, 3).map(s => [s.x, s.z, 0.6])]);
     vfx.update(dt);
@@ -411,13 +417,33 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     run.coins -= n.cost;
     run.ranks[lineId] = n.rank + 1;
     const before = stats;
-    stats = statsFor(run.ranks);
+    stats = applyGear(statsFor(run.ranks), run.gear);
     if (stats.golden > before.golden) for (const f of world.openFields()) f.sprinkleGolden(stats.golden - before.golden, rand);
     for (const id of stats.skills) run.charges[id] ??= 0;
     syncStations(); syncSheep(false); syncBatteries(false);
     vfx.play(n.tier.milestone ? 'milestone' : 'buy', { target: n.tier.milestone ? mower.model : dock?.station.obj.machine || mower.model });
     saveNow();
     return { ok: true, ...n, line };
+  }
+
+  /* ── gear ──────────────────────────────────────────────────────────── */
+  function nextGear(kind) {
+    const found = gearAt(kind);
+    if (!found) return null;
+    const [id, g] = found, n = run.gear?.[id] || 0;
+    return { id, g, n, item: g.items[n] || null };
+  }
+  function canAffordGear(kind) { const x = run && nextGear(kind); return !!(x?.item && x.item.cost <= run.coins); }
+  function buyGear(kind) {
+    const x = nextGear(kind);
+    if (!x?.item || x.item.cost > run.coins) return { ok: false, ...x };
+    run.coins -= x.item.cost;
+    run.gear = { ...(run.gear || {}), [x.id]: x.n + 1 };
+    stats = applyGear(statsFor(run.ranks), run.gear);
+    mower.setLook(gearLook(run.gear));
+    vfx.play('milestone', { target: mower.model });
+    saveNow();
+    return { ok: true, ...x };
   }
 
   /* ── cameras ─────────────────────────────────────────────────────────── */
@@ -485,6 +511,9 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     setSteer(dir) { steer = dir; },
     snapCamera() { snapCamera = true; },
     buy,
+    nextGear, buyGear,
+    /** After opening land from outside (tests, tools): bring stations, animals and rails up to date. */
+    refreshWorld() { syncStations(); syncCritters(false); railway.setOpen(world.level + 1, false); },
     /** Play a cutscene by name; resolves when it ends. The lawn stays frozen meanwhile. */
     playScene(name, extra = {}) {
       frozen = true;

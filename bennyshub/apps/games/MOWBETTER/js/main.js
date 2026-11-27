@@ -30,6 +30,7 @@ async function boot() {
   let ui = null;
   const game = createGame(stage, { audio, quality, vfx, events: {
     openShop: () => ui.openShop(),
+    openGear: kind => ui.openGear(kind),
     unlocked: info => ui.unlocked(info),
     worldDone: () => ui.worldDone(),
     hint: text => ui.hint(text),

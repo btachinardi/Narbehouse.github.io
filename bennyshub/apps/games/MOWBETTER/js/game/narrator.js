@@ -34,6 +34,8 @@ export function createNarrator({ speak, caption, talking }) {
     },
     /** Say a line now, whatever has been said before. */
     say(text) { queue.push(text); },
+    /** Hold while a menu or scene is up: hide the caption, say the line again afterwards. */
+    pause() { if (current) { queue.unshift(current); current = null; left = 0; caption(''); talking(false); } },
     clear() { queue = []; current = null; left = 0; caption(''); talking(false); },
     get busy() { return !!current || queue.length > 0; },
     update(dt) {

@@ -373,6 +373,38 @@ export const MODELS = {
     ] }),
   },
 
+  smith: {
+    id: 'smith',
+    description: 'The Blade Smith: a forge with a glowing fire, an anvil and blades on the wall.',
+    make: () => ({ parts: [
+      { shape: 'box', size: [1.9, 1.5, 1.1], material: 'stone', color: '#a99c90', at: [0, 0.75, -0.2], form: { wobble: 0.04, facet: false } },
+      { shape: 'box', size: [2.1, 0.14, 1.3], material: 'wood', color: '#6b4a2e', at: [0, 1.6, -0.15] },
+      { shape: 'cylinder', size: [0.28, 0.32, 1.2], material: 'stone', color: '#8c8178', at: [0.6, 2.2, -0.4], form: { wobble: 0.04, facet: false } },
+      { shape: 'box', size: [0.7, 0.45, 0.1], material: 'glow', color: '#ff8c3a', at: [-0.3, 0.55, 0.36] },
+      { shape: 'box', size: [0.6, 0.25, 0.3], material: 'metal', color: '#4a5563', at: [0.2, 0.55, 0.75], parts: [
+        { shape: 'box', size: [0.3, 0.35, 0.18], material: 'metal', color: '#4a5563', at: [0, -0.28, 0] }] },
+      { shape: 'box', size: [0.08, 0.5, 0.04], material: 'metal', color: '#e6edf4', at: [-0.6, 1.1, 0.37], rot: [0, 0, 20] },
+      { shape: 'box', size: [0.08, 0.5, 0.04], material: 'metal', color: '#ffd36b', at: [-0.3, 1.1, 0.37], rot: [0, 0, -15] },
+      { name: 'sign', shape: 'box', size: [0.9, 0.38, 0.06], material: 'painted', color: '#ffd23f', at: [0, 2.0, 0.4] },
+    ] }),
+  },
+
+  workshop: {
+    id: 'workshop',
+    description: 'The Frame Workshop: a little garage with a big spanner sign.',
+    make: () => ({ parts: [
+      { shape: 'box', size: [2.0, 1.6, 1.4], material: 'painted', color: '#d7e3ef', at: [0, 0.8, -0.2], form: { round: 0.06 } },
+      { shape: 'box', size: [2.2, 0.16, 1.6], material: 'painted', color: '#2b3a55', at: [0, 1.68, -0.2], form: { round: 0.2 } },
+      { shape: 'box', size: [1.3, 1.1, 0.06], material: 'metal', color: '#9fb0c2', at: [0, 0.6, 0.52], pattern: 'stripes' },
+      { shape: 'box', size: [1.3, 0.08, 0.08], material: 'painted', color: '#ffb627', at: [0, 1.2, 0.55] },
+      { name: 'sign', at: [0, 2.15, 0.2], rot: [0, 0, 35], parts: [
+        { shape: 'box', size: [0.9, 0.16, 0.08], material: 'metal', color: '#ffb627' },
+        { shape: 'torus', size: [0.16, 0.06], material: 'metal', color: '#ffb627', at: [0.5, 0, 0] },
+        { shape: 'torus', size: [0.16, 0.06], material: 'metal', color: '#ffb627', at: [-0.5, 0, 0] },
+      ] },
+    ] }),
+  },
+
   mushroom: {
     id: 'mushroom',
     description: 'A spotted mushroom.',

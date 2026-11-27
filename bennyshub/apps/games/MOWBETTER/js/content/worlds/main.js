@@ -79,6 +79,18 @@ function draftStations() {
       break;
     }
   }
+  // One Blade Smith in the first clover block and one Frame Workshop in the first sunset
+  // block that have a free side facing a landmark or the edge.
+  for (const [kind, ch] of [['smith', 'L'], ['workshop', 'S']]) {
+    let done = false;
+    for (let d = 1; d < 20 && !done; d++) for (let r = 0; r < ROWS && !done; r++) for (let c = 0; c < COLS && !done; c++) {
+      if (MAP[r][c] !== ch || Math.round(Math.hypot(c - home[0], r - home[1])) !== d) continue;
+      for (const [side, [dc, dr]] of Object.entries(DIRS)) {
+        if (lawn(c + dc, r + dr) || out.some(s => s.block[0] === c && s.block[1] === r && s.side === side)) continue;
+        out.push({ kind, block: [c, r], side, along: 0.4 }); done = true; break;
+      }
+    }
+  }
   return out;
 }
 export const STATIONS = draftStations();

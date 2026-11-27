@@ -104,6 +104,27 @@ export function createUI({ game, hud, audio, quality }) {
       return { kicker: `🪙 ${format(coins)} coins`, title: 'Upgrades', items: list, layout: 'lanes', coins, speech: `Upgrades. You have ${format(coins)} coins.` };
     },
 
+    /** A gear building: its parts in order. The next one can be bought; owned ones are ticked. */
+    gear({ kind }) {
+      const x = game.nextGear(kind), coins = game.run.coins;
+      const list = [{ id: 'leave', icon: '🚜', label: 'Back to mowing', primary: true, speech: 'Back to mowing', action: leaveShop }];
+      x.g.items.forEach((it, i) => {
+        const owned = i < x.n, next = i === x.n, can = next && it.cost <= coins;
+        list.push({ id: 'g' + i, icon: owned ? '✅' : next ? x.g.icon : '🔒', label: it.name,
+          note: esc(it.text), value: owned ? (i === x.n - 1 ? 'On Mo' : 'Owned') : `🪙 ${format(it.cost)}`,
+          cls: 'line' + (owned ? ' done' : next ? (can ? '' : ' cant') : ' locked'),
+          speech: owned ? `${it.name}. Owned.` : next ? `${it.name}. ${it.text} Costs ${format(it.cost)} coins.${can ? '' : ` You need ${format(it.cost - coins)} more.`}`
+            : `${it.name}. Buy the ones before it first.`,
+          action: () => {
+            if (!next) { speak(owned ? 'You own this one.' : 'Buy the ones before it first.'); return; }
+            const res = game.buyGear(kind);
+            if (!res.ok) { audio.menu('tick'); speak(`You need ${format(it.cost - game.run.coins)} more coins.`); return; }
+            refresh(); speak(`${it.name}! ${it.text}`);
+          } });
+      });
+      return { kicker: `🪙 ${format(coins)} coins`, title: x.g.name, items: list, layout: 'col', speech: `${x.g.name}. You have ${format(coins)} coins.` };
+    },
+
     /** A milestone was bought: say what it does. The box will play its demo video one day. */
     newthing({ line, tier, opens = [] }) {
       const more = opens.length ? ` A new upgrade line opens: ${opens.map(l => l.name).join(' and ')}.` : '';
@@ -529,6 +550,7 @@ export function createUI({ game, hud, audio, quality }) {
       show('title');
     },
     openShop() { show('shop'); },
+    openGear(kind) { show('gear', { kind }); },
     /** New land: a short cutscene shows it (skippable), then play resumes. */
     async unlocked(info) {
       const n = info.blocks.length;

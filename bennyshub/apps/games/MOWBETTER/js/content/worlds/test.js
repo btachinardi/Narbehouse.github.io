@@ -36,6 +36,8 @@ export const STATIONS = [
   { kind: 'extractor', block: [1, 4], side: 'w', along: 0 },    // by the woods
   { kind: 'extractor', block: [4, 1], side: 'w', along: 0.3 },  // by the pond
   { kind: 'extractor', block: [1, 1], side: 'e', along: -0.3 }, // across the pond
+  { kind: 'smith', block: [5, 5], side: 's', along: 0 },        // Clover Park, by the south edge
+  { kind: 'workshop', block: [1, 4], side: 's', along: 0.2 },   // Sunset Hills, by the house
 ];
 
 /** Hazards inside lawn blocks. The meadow has none: it is where the player learns to steer.

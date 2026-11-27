@@ -62,7 +62,8 @@ export function createHud(camera) {
   function drawLabels(game) {
     const list = game.stationLabels();
     if (labelEls.length !== list.length) {
-      labels.innerHTML = list.map(s => `<div class="station ${s.kind}">${s.kind === 'shop' ? '⬆ Upgrades' : '⛁ Extractor'}</div>`).join('');
+      const NAMES = { shop: '⬆ Upgrades', extractor: '⛁ Extractor', smith: '⚒ Blade Smith', workshop: '🔧 Frame Workshop' };
+      labels.innerHTML = list.map(s => `<div class="station ${s.kind}">${NAMES[s.kind] || s.kind}</div>`).join('');
       labelEls = [...labels.children];
     }
     list.forEach((s, i) => {

@@ -232,7 +232,7 @@ export class Mower {
     this.model.position.set(this.x, ground, this.z);
     standOn(this.model, this.tilt, this.tiltTarget, this.world, this.x, this.z, this.heading + twirl, dt,
       this.rescue ? Math.sin(t * 2.2) * (floating ? 0.12 : 0.05) : 0);
-    this.model.scale.setScalar(Math.max(1, radius / 0.5) ** 0.35);
+    this.model.scale.setScalar(Math.max(1, radius / 0.5) ** 0.3 * (this.frameScale || 1));
     this.deck.rotation.y += this.asleep ? 0 : dt * (this.spin > 0 ? 60 : cutting ? 22 : 3);
     const eyes = this.made?.parts?.eyes;
     if (eyes) eyes.scale.y += ((this.asleep ? 0.12 : 1) - eyes.scale.y) * Math.min(1, dt * 6);
@@ -250,6 +250,16 @@ export class Mower {
   }
 
   turbo() { this.spin = 0.9; this.bump = 0.6; this.rig.kickAll(4); }
+  /** Wear gear (content/gear.js): blade and deck colours, paint, and size. */
+  setLook(look = {}) {
+    const meshOf = node => node?.children?.find(c => c.isMesh);
+    const [disc, bar] = this.deck.children;
+    if (look.disc) meshOf(disc).material = makeToonMaterial(MATERIALS.metal, look.disc);
+    if (look.blade) meshOf(bar).material = look.glow ? makeToonMaterial({ ...MATERIALS.glow, shade: { ...MATERIALS.glow.shade, glow: look.glow } }, look.blade) : makeToonMaterial(MATERIALS.metal, look.blade);
+    if (look.body) meshOf(this.body).material = makeToonMaterial(MATERIALS.painted, look.body);
+    this.frameScale = look.scale || 1;
+  }
+
   /** Asleep: eyes shut, bulb dark, deck still (the wake-up scene). Waking gives a little hop. */
   sleep(on) { if (this.asleep && !on) { this.bump = 0.8; this.rig.kickAll(5); } this.asleep = on; }
   /** A gulp at the Extractor pulls on the heap. */

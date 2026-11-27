@@ -52,6 +52,8 @@ body.live #hud, body.live #pauseBtn { display: block; }
   border: 3px solid var(--ink); border-radius: 12px; padding: 3px 10px; white-space: nowrap; box-shadow: 0 4px 0 rgba(23, 50, 77, .3); }
 #hudLabels .station.extractor { background: #c9f7e9; }
 #hudLabels .station.shop { background: #ffe0bd; }
+#hudLabels .station.smith { background: #ffd2c2; }
+#hudLabels .station.workshop { background: #d4e8ff; }
 #hud .pointer { position: absolute; left: 0; top: 0; width: 56px; height: 56px; display: grid; place-items: center; font-size: 40px;
   color: #fff; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
 #banner { position: fixed; left: 50%; top: 110px; transform: translateX(-50%); background: var(--sun); border: 4px solid var(--ink);

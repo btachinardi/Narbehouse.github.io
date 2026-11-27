@@ -165,3 +165,8 @@ export class Extractor extends Station {
 export class Shop extends Station {
   constructor(scene) { super(scene, 'shop', 'shop', '#ff9a3a'); }
 }
+
+/** A gear building (Blade Smith, Frame Workshop): docking opens its Gear card. */
+export class Building extends Station {
+  constructor(scene, kind) { super(scene, kind, kind, kind === 'smith' ? '#ff6a3a' : '#5aa9ff'); }
+}
