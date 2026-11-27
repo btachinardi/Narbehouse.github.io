@@ -12,6 +12,9 @@ import { Mower, Sheep } from './actors.js';
 import { Extractor, Shop, PAD_RADIUS } from './stations.js';
 import { Critter } from './critters.js';
 import { createRescue } from './rescue.js';
+import { createRailway } from './railway.js';
+import { createNarrator } from './narrator.js';
+import { BABUR } from '../content/babur.js';
 import { build } from '../kit/build.js';
 import { rng } from '../kit/noise.js';
 import { MODELS } from '../content/models.js';
@@ -54,7 +57,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   let camAngle = Math.PI, camLook = new THREE.Vector3(), camGround = 0;
   const density = () => DENSITY[quality?.get?.().effective || 'high'] ?? 5;
   const rescue = createRescue(scene, { vfx, audio });
-  let critters = [];
+  let critters = [], railway = null;
+  const narrator = createNarrator({ speak: t => events.speak(t), caption: t => events.caption(t), talking: on => railway?.talk(on) });
   const animals = () => save.get('animals') || 'wander';
   const director = createDirector({ camera, caption: t => events.caption(t), speak: t => events.speak(t), onSkipHint: on => events.skipHint(on) });
 
@@ -65,6 +69,10 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     vfx.clear();
     world = new World(scene, r.seed, { max: DENSITY.high, fraction: () => density() / DENSITY.high });
     world.openTo(r.opened, r.fields || {});
+    railway?.dispose();
+    railway = createRailway(scene, world, { vfx, audio, onWait: () => narrator.first('trainWait') });
+    narrator.bind(r.said);
+    railway.setOpen(world.level + 1, false);
     stats = statsFor(r.ranks);
     if (!mower) mower = new Mower(scene, world);
     const [sx, sz] = blockCenter(...START);
@@ -140,7 +148,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
 
   function saveNow() {
     if (!run || !world) return;
-    save.saveRun({ ...run, opened: world.count, fields: world.snapshots(), mower: mower.save() });
+    save.saveRun({ ...run, said: narrator.said, opened: world.count, fields: world.snapshots(), mower: mower.save() });
   }
 
   /* ── the bin ─────────────────────────────────────────────────────────── */
@@ -156,7 +164,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (room <= 0 && !fullSaid) {
       fullSaid = true;
       vfx.play('binFull', { target: mower.model });
-      events.hint(stats.homing ? 'The bin is full. Mo is driving to the Extractor.' : 'The bin is full. Drive to the Extractor.');
+      if (!narrator.first('binFull')) events.hint(stats.homing ? 'Bin full. Mo is driving to the Extractor.' : 'Bin full.');
     }
   }
   /** The colour most of the bin is, for the heap on Mo's back. */
@@ -183,10 +191,10 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     const s = dock.station;
     if (!mower.settled) return;
     if (s.kind === 'shop') {
-      if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; saveNow(); events.openShop(); }
+      if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; narrator.first('shop'); saveNow(); events.openShop(); }
       return;
     }
-    if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z, world.height(mower.x, mower.z)); dock.phase = 'pump'; dock.flowing = binColor(); return; }
+    if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z, world.height(mower.x, mower.z)); dock.phase = 'pump'; dock.flowing = binColor(); narrator.first('dock'); return; }
     if (s.obj.connected && (dock.heapClock = (dock.heapClock ?? 0) - dt) < 0) { dock.heapClock = Math.max(0.16, 0.55 / (stats.pump / 75)); mower.gulp(); }
     if (!s.obj.connected) return;
     let pull = stats.pump * dt;
@@ -274,6 +282,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       charged: stats.skills.some(id => (run?.charges[id] || 0) > 0.9), zooming: zoomLeft > 0 });
     sheep.forEach(s => s.animate(t, stats));
     critters.forEach(c => c.animate(t, animals()));
+    railway?.update(dt, t, run ? mower : null, frozen || !run);
+    if (!frozen && run && !director.playing) narrator.update(dt);
     rescue.update(dt, t);
     world.setPush([[mower.x, mower.z, stats.cutRadius + 0.6], ...sheep.slice(0, 3).map(s => [s.x, s.z, 0.6])]);
     vfx.update(dt);
@@ -293,10 +303,10 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     }
     mower.pondMode = save.get('ponds') || 'rescue';
     for (const c of critters) c.update(dt, animals());
-    mower.critters = critters.map(c => c.obstacle);
+    mower.critters = [...critters.map(c => c.obstacle), ...railway.obstacles()];
     world.growNear(mower.x, mower.z);
     const moved = mower.update(dt, stats, boost * toughGoing(), steer);
-    if (moved.event === 'bonk') vfx.play('bonk', { target: mower.model, duration: 1.6 });
+    if (moved.event === 'bonk') { vfx.play('bonk', { target: mower.model, duration: 1.6 }); narrator.first('bonk'); }
     if ((moved.event === 'bonk' || moved.event === 'slide') && mower.bumped?.critter) {
       if (moved.event === 'bonk' || !mower.bumped.critter.scare) vfx.play('startle', { target: mower.bumped.critter.model, kind: mower.bumped.critter.kind });
       mower.bumped.critter.startle(mower.x, mower.z);
@@ -304,7 +314,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (moved.event === 'splash') {
       const ex = nearestExtractor(mower.x, mower.z);
       rescue.start(world, mower, ex ? [ex.obj.machine.position.x, ex.obj.machine.position.z] : [mower.x + 6, mower.z + 6], () => {});
-      events.hint('Splash! The rescue bot is coming.');
+      narrator.first('splash');
     }
     if (moved.event === 'slide' && (scrapeClock -= dt) < 0) {
       scrapeClock = 0.15;
@@ -345,6 +355,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (dock || binRoom() <= 0) return 1;
     world.headingHint = mower.heading;
     const resist = world.resistance(mower.x, mower.z, stats.cutRadius, stats.power);
+    if (resist > 0.45) narrator.first('tough');
     return 1 - resist * 0.8;
   }
 
@@ -368,8 +379,15 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     const opened = world.unlockNext();
     if (!opened) { frozen = true; saveNow(); events.worldDone(); return; }
     // The fence opens when the cutscene's camera reaches it (or at once if it is skipped).
+    const first = !narrator.said.includes('unlock:first');
+    const named = BABUR.unlock[opened.biome.name] && !narrator.said.includes('unlock:' + opened.biome.name);
+    if (first || named) {
+      opened.line = (named ? BABUR.unlock[opened.biome.name] : BABUR.unlock.first)[0];
+      narrator.bind([...narrator.said, 'unlock:first', ...(named ? ['unlock:' + opened.biome.name] : [])]);
+    }
     opened.open = () => {
       world.releaseFences();
+      railway.setOpen(world.level + 1, true);
       // delay carries each edge's place in the row; the unlock effect spaces its bursts by it.
       opened.edges.forEach(([x, z], i) => vfx.play('unlock', { x, z, y: 0.5, color: GRASS[opened.biome.grass].tip, delay: i * 0.25 }));
     };
@@ -451,6 +469,10 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     get world() { return world; },
     get stats() { return stats; },
     get mower() { return mower; },
+    get railway() { return railway; },
+    /** A first-time Babur line from outside (the steering lesson, milestones). */
+    narrate(key, variant) { return narrator.first(key, variant); },
+    quiet() { narrator.clear(); },
     get frozen() { return frozen; },
     get stunned() { return !!mower?.stunned; },
     get homing() { return !!mower?.home; },
@@ -466,7 +488,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     /** Play a cutscene by name; resolves when it ends. The lawn stays frozen meanwhile. */
     playScene(name, extra = {}) {
       frozen = true;
-      return director.play(SCENES[name]({ world, mower, stations, from: camera.position.toArray(), ...extra }));
+      narrator.clear();
+      return director.play(SCENES[name]({ world, mower, stations, railway, stage, from: camera.position.toArray(), ...extra }));
     },
     skipScene() { director.skip(); },
     get inScene() { return director.playing; },

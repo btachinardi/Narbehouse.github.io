@@ -3,7 +3,8 @@
  *  Captions are placeholders until the story is settled (see docs/STORY.md once written). */
 import { ease } from '../engine/anim.js';
 import { blockCenter } from '../game/world.js';
-import { MAP, START, BLOCK } from './world.js';
+import { MAP, START, BLOCK, BIOMES } from './world.js';
+import { WAKE } from './babur.js';
 
 const where = ch => {
   for (let r = 0; r < MAP.length; r++) for (let c = 0; c < MAP[0].length; c++) if (MAP[r][c] === ch) return blockCenter(c, r);
@@ -34,24 +35,44 @@ export const SCENES = {
     };
   },
 
-  /** A new game: the camera sweeps over the whole world, past the places to come, and
-   *  settles behind Mo on the first lawn (the way a 3D platformer opens on its castle). */
-  intro: ({ mower }) => {
+  /** A new game: dawn over the overgrown world, then Babur's whistle wakes Mo (docs/STORY.md).
+   *  About 28 seconds; any switch press skips it, and the always-beats still wake Mo. */
+  intro: ({ mower, railway, stage }) => {
     const W = MAP[0].length * BLOCK, H = MAP.length * BLOCK;
-    const [px, pz] = where('P'), [kx, kz] = where('K'), [cx, cz] = where('C');
-    const [hx, hz] = where('H'), [sx, sz] = blockCenter(...START);
+    const [px, pz] = where('P'), [kx, kz] = where('K'), [sx, sz] = blockCenter(...START);
+    const sky = BIOMES[MAP[START[1]][START[0]]].sky;
+    const dawn = ['#2a3d6b', '#f3b27a'];
+    const mix = (a, b, k) => { const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+      const c = [16, 8, 0].map(sh => Math.round(((pa >> sh) & 255) * (1 - k) + ((pb >> sh) & 255) * k));
+      return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
+    const skyAt = k => stage.setSky(mix(dawn[0], sky[0], k), mix(dawn[1], sky[1], k));
+    // Mo's front and right, from its heading, so the close-ups face its eyes.
+    const fx = Math.sin(mower.heading), fz = Math.cos(mower.heading), rx = -fz, rz = fx;
+    const near = (f, r, y) => [mower.x + fx * f + rx * r, y, mower.z + fz * f + rz * r];
+    const bx = mower.x + rx * 2.4 - fx * 1.5, bz = mower.z + rz * 2.4 - fz * 1.5;
     return {
       name: 'intro',
       shots: [
-        { duration: 6, ease: ease.inOutSine, caption: 'A big, big world of grass.',
-          path: { pos: [[-W * 0.7, 26, H * 0.9], [-W * 0.3, 30, H * 0.2], [W * 0.1, 30, -H * 0.4], [W * 0.55, 24, -H * 0.55]],
-                  look: [[0, 0, 0], [px, 0, pz], [cx, 0, cz], [kx, 0, kz]] } },
-        { duration: 5, ease: ease.inOutSine, caption: 'Clover, sunset hills, crystal gardens and candy fields, all of it overgrown.',
-          path: { pos: [[W * 0.55, 24, -H * 0.55], [W * 0.7, 18, 0], [W * 0.4, 14, H * 0.35], [hx + 8, 9, hz + 10]],
-                  look: [[kx, 0, kz], [cx + 6, 0, cz + 10], [px, 0, pz + 6], [hx, 1, hz]] } },
-        { duration: 4.5, ease: ease.inOutCubic, caption: 'And right here, by the house, Mo is ready to mow.',
-          path: { pos: [[hx + 8, 9, hz + 10], [sx - 2, 7, sz + 12], [sx + 3, 5, sz + 9], [mower.x, 5.8, mower.z + 5.6]],
-                  look: [[hx, 1, hz], [sx, 0.5, sz + 3], [mower.x, 0.6, mower.z], [mower.x, 0, mower.z - 2.5]] } },
+        { duration: 7, ease: ease.inOutSine, caption: WAKE.rains,
+          beats: [{ at: 0, run: () => { skyAt(0); mower.sleep(true); railway.parkNear(bx, bz); } }],
+          path: { pos: [[-W * 0.55, 30, H * 0.85], [-W * 0.2, 34, H * 0.1], [W * 0.15, 30, -H * 0.3], [W * 0.4, 22, -H * 0.1]],
+                  look: [[0, 0, 0], [px, 0, pz], [kx, 0, kz], [sx, 0, sz]] } },
+        { duration: 6, ease: ease.inOutSine, caption: WAKE.promise,
+          beats: [{ at: 0.2, run: () => skyAt(0.15) }, { at: 0.7, run: () => skyAt(0.25) }],
+          path: { pos: [[W * 0.4, 22, -H * 0.1], [W * 0.25, 12, sz - 12], [sx + 8, 6, sz - 4], [bx + 4, 2.6, bz - 4]],
+                  look: [[sx, 0, sz], [sx, 0, sz], [bx, 0.8, bz], [bx, 0.8, bz]] } },
+        { duration: 5, ease: ease.inOutSine, caption: WAKE.first,
+          beats: [{ at: 0.55, run: () => railway.whistle() }],
+          from: { pos: [bx + 4, 2.6, bz - 4], look: [bx, 0.8, bz] },
+          to: { pos: near(2.3, 0.9, 1.3), look: [mower.x, 0.6, mower.z] } },
+        { duration: 5, ease: ease.inOutSine, caption: WAKE.morning,
+          beats: [0.1, 0.3, 0.5, 0.7, 0.9].map((at, i) => ({ at, run: () => skyAt(0.35 + i * 0.16) }))
+            .concat([{ at: 0.25, always: true, run: () => { mower.sleep(false); skyAt(1); } }]),
+          from: { pos: near(2.3, 0.9, 1.3), look: [mower.x, 0.6, mower.z] },
+          to: { pos: near(3.2, 1.6, 2.0), look: [mower.x, 0.5, mower.z] } },
+        { duration: 4.5, ease: ease.inOutCubic, caption: WAKE.go,
+          path: { pos: [near(3.2, 1.6, 2.0), near(1, 5, 4), near(-4.5, 2, 5.4), near(-5.6, 0, 5.8)],
+                  look: [[mower.x, 0.5, mower.z], [mower.x, 0.4, mower.z], near(1.5, 0, 0.2), near(2.5, 0, 0)] } },
       ],
       end: { settle: 1 },
     };

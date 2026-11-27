@@ -60,6 +60,7 @@ const HEAD_ON = Math.cos(50 * Math.PI / 180);   // closer to straight-on than 50
 export class Mower {
   constructor(scene, field) {
     const made = build(MODELS.mower, { seed: 7 });
+    this.made = made;
     this.model = made.root;
     this.deck = made.parts.deck;
     this.bulb = made.parts.bulb;
@@ -232,21 +233,25 @@ export class Mower {
     standOn(this.model, this.tilt, this.tiltTarget, this.world, this.x, this.z, this.heading + twirl, dt,
       this.rescue ? Math.sin(t * 2.2) * (floating ? 0.12 : 0.05) : 0);
     this.model.scale.setScalar(Math.max(1, radius / 0.5) ** 0.35);
-    this.deck.rotation.y += dt * (this.spin > 0 ? 60 : cutting ? 22 : 3);
+    this.deck.rotation.y += this.asleep ? 0 : dt * (this.spin > 0 ? 60 : cutting ? 22 : 3);
+    const eyes = this.made?.parts?.eyes;
+    if (eyes) eyes.scale.y += ((this.asleep ? 0.12 : 1) - eyes.scale.y) * Math.min(1, dt * 6);
     this.body.rotation.z = this.stun > 0 ? Math.sin(t * 22) * 0.08 : Math.sin(t * 9) * 0.015;
     this.heap.visible = load > 0.01;
     const h = 0.25 + load * 1.1;
     this.heap.scale.set(0.6 + load * 0.55, h, 0.6 + load * 0.5);
     this.heap.position.y = 0.8 + h * 0.08;
     this.heapMat.color.set(color || '#7fd45a');
-    const lit = charged || zooming;
+    const lit = (charged || zooming) && !this.asleep;
     this.bulb.scale.setScalar(lit ? 1.2 + 0.2 * Math.sin(t * 6) : 0.85);
-    this.bulb.children[0].material.emissiveIntensity = lit ? 2.2 : 0.6;
+    this.bulb.children[0].material.emissiveIntensity = this.asleep ? 0 : lit ? 2.2 : 0.6;
     this.shadow.position.set(this.x, groundAt(this.world, this.x, this.z) + 0.04, this.z);
     this.shadow.visible = !this.rescue;
   }
 
   turbo() { this.spin = 0.9; this.bump = 0.6; this.rig.kickAll(4); }
+  /** Asleep: eyes shut, bulb dark, deck still (the wake-up scene). Waking gives a little hop. */
+  sleep(on) { if (this.asleep && !on) { this.bump = 0.8; this.rig.kickAll(5); } this.asleep = on; }
   /** A gulp at the Extractor pulls on the heap. */
   gulp() { this.rig.kick('heap', 2.5); }
 }

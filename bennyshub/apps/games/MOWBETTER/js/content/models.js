@@ -317,6 +317,62 @@ export const MODELS = {
     ] }),
   },
 
+  babur: {
+    id: 'babur',
+    description: "Babur, the little train with no face. Front is +z. Rig parts: lamp (glows when it talks), chimney (puffs), wheel (roll).",
+    make: () => ({ parts: [
+      { shape: 'box', size: [0.9, 0.22, 2.1], material: 'painted', color: '#2b3a55', at: [0, 0.32, 0], form: { round: 0.2 } },
+      { name: 'boiler', shape: 'cylinder', size: [0.38, 0.38, 1.25], material: 'painted', color: '#2f9e6a', at: [0, 0.78, 0.35], rot: [90, 0, 0],
+        parts: [
+          { shape: 'torus', size: [0.39, 0.05], material: 'metal', color: '#ffd36b', at: [0, 0.2, 0], rot: [90, 0, 0] },
+          { shape: 'torus', size: [0.39, 0.05], material: 'metal', color: '#ffd36b', at: [0, -0.3, 0], rot: [90, 0, 0] },
+          { shape: 'disc', size: [0.36, 0.06], material: 'painted', color: '#1f2d44', at: [0, 0.64, 0] },
+        ] },
+      { name: 'lamp', shape: 'sphere', size: [0.14], material: 'glow', color: '#fff1a8', at: [0, 0.95, 1.02] },
+      { name: 'chimney', at: [0, 1.12, 0.62], parts: [
+        { shape: 'cylinder', size: [0.15, 0.1, 0.42], material: 'painted', color: '#1f2d44', at: [0, 0.2, 0] },
+        { shape: 'cylinder', size: [0.2, 0.2, 0.08], material: 'metal', color: '#ffd36b', at: [0, 0.44, 0] },
+      ] },
+      { shape: 'box', size: [0.86, 0.85, 0.7], material: 'painted', color: '#e2563b', at: [0, 0.85, -0.55], form: { round: 0.15 },
+        parts: [
+          { shape: 'box', size: [1.0, 0.1, 0.85], material: 'painted', color: '#1f2d44', at: [0, 0.48, 0], form: { round: 0.3 } },
+          { shape: 'box', size: [0.5, 0.32, 0.05], material: 'glass', at: [0, 0.12, 0.36] },
+          { shape: 'box', size: [0.05, 0.3, 0.4], material: 'glass', at: [0.44, 0.12, 0], mirror: 'x' },
+        ] },
+      { shape: 'box', size: [0.7, 0.08, 0.2], material: 'metal', color: '#c9d3de', at: [0, 0.3, 1.1] },
+      { name: 'wheel', shape: 'cylinder', size: [0.2, 0.2, 0.1], material: 'rubber', color: '#1f2d44', at: [0.47, 0.22, 0.6], rot: [0, 0, 90], mirror: 'x',
+        parts: [{ shape: 'box', size: [0.06, 0.12, 0.3], material: 'metal', color: '#ffd36b' }] },
+      { name: 'wheelB', shape: 'cylinder', size: [0.2, 0.2, 0.1], material: 'rubber', color: '#1f2d44', at: [0.47, 0.22, -0.5], rot: [0, 0, 90], mirror: 'x',
+        parts: [{ shape: 'box', size: [0.06, 0.12, 0.3], material: 'metal', color: '#ffd36b' }] },
+    ] }),
+  },
+
+  flatcar: {
+    id: 'flatcar',
+    description: "Babur's flatcar: it carries sheep and parts when the story needs it. Front is +z.",
+    make: () => ({ parts: [
+      { shape: 'box', size: [0.86, 0.14, 1.6], material: 'wood', color: '#c98a4b', at: [0, 0.42, 0] },
+      { shape: 'box', size: [0.9, 0.18, 1.7], material: 'painted', color: '#2b3a55', at: [0, 0.3, 0], form: { round: 0.2 } },
+      { shape: 'box', size: [0.06, 0.2, 1.6], material: 'wood', color: '#f4e4c8', at: [0.42, 0.58, 0], mirror: 'x' },
+      { name: 'wheel', shape: 'cylinder', size: [0.17, 0.17, 0.1], material: 'rubber', color: '#1f2d44', at: [0.47, 0.2, 0.5], rot: [0, 0, 90], mirror: 'x' },
+      { name: 'wheelB', shape: 'cylinder', size: [0.17, 0.17, 0.1], material: 'rubber', color: '#1f2d44', at: [0.47, 0.2, -0.5], rot: [0, 0, 90], mirror: 'x' },
+    ] }),
+  },
+
+  junction: {
+    id: 'junction',
+    description: 'A rail switch stand by a junction. Rig parts: lever (swings when it opens), lamp (red shut, green open).',
+    make: () => ({ parts: [
+      { shape: 'box', size: [0.3, 0.12, 0.3], material: 'stone', color: '#9aa3ad', at: [0, 0.06, 0], form: { wobble: 0.05 } },
+      { shape: 'cylinder', size: [0.04, 0.05, 0.9], material: 'metal', color: '#2b3a55', at: [0, 0.55, 0] },
+      { name: 'lamp', shape: 'sphere', size: [0.09], material: 'glow', color: '#ff5a5a', at: [0, 1.05, 0] },
+      { name: 'lever', at: [0, 0.2, 0.1], rot: [0, 0, -35], parts: [
+        { shape: 'cylinder', size: [0.025, 0.025, 0.5], material: 'metal', color: '#c9d3de', at: [0, 0.25, 0] },
+        { shape: 'sphere', size: [0.05], material: 'painted', color: '#e2563b', at: [0, 0.5, 0] },
+      ] },
+    ] }),
+  },
+
   mushroom: {
     id: 'mushroom',
     description: 'A spotted mushroom.',

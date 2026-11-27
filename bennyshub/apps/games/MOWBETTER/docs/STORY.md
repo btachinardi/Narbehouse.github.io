@@ -40,9 +40,16 @@ track, Babur rolls one stop further, and the next sleeping machine wakes up.
 - "That fence stays where it is, Mo. Trust me, I know about staying put."
 - "Clover. Tougher grass. Pays better. Slower going, though."
 
-## Still to build
+## Built so far
 
-A train model; rail loops and junctions laid along the unlock order, buried in grass until
-cleared, with a switch animation when a junction opens; a sleeping look for
-stations; a dawn wake-up scene (under 45 seconds, skippable); about 50 short lines.
-Whether Ben appears by name is the family's choice; the house is "the house".
+- `game/railway.js`: one loop per level, junction stands (red shut, green open), rails under
+  the grass, Babur and its flatcar touring the open loops and waiting when Mo is near.
+- `game/narrator.js` and `content/babur.js`: Babur's once-per-game lines with captions, and
+  the lamp pulsing while it talks.
+- `content/scenes.js` intro: dawn, Babur's whistle, Mo blinking awake (about 28 seconds).
+
+## Still to do
+
+A sleeping look for the stations that wake when Babur reaches them; the flatcar bringing
+the sheep; more lines for later milestones. Whether Ben appears by name is the family's
+choice; the house is "the house".

@@ -484,6 +484,7 @@ export function createUI({ game, hud, audio, quality }) {
     hud.setLive(false);
     await game.playScene('intro');
     goLive();
+    game.narrate('steer', isAuto() ? 'one' : 'two');
   }
   function continueRun() {
     game.resume(game.savedRun());
@@ -492,7 +493,7 @@ export function createUI({ game, hud, audio, quality }) {
   function buyLine(id) {
     const res = game.buy(id);
     if (!res.ok) { audio.menu('tick'); speak(res.done ? 'All done.' : `You need ${format(res.cost - game.run.coins)} more coins.`); return; }
-    if (res.tier.milestone) { show('newthing', { line: res.line, tier: res.tier, opens: LINES.filter(l => l.opensWith?.line === id && l.opensWith.rank === res.rank + 1) }); return; }
+    if (res.tier.milestone) { game.narrate('milestone', res.tier.name); show('newthing', { line: res.line, tier: res.tier, opens: LINES.filter(l => l.opensWith?.line === id && l.opensWith.rank === res.rank + 1) }); return; }
     refresh();
     speak(`${res.tier.name}! ${res.tier.text}`);
   }

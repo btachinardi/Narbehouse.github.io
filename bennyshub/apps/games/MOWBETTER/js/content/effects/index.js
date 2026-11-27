@@ -5,8 +5,9 @@ import * as stations from './stations.js';
 import * as skills from './skills.js';
 import * as world from './world.js';
 import * as hazards from './hazards.js';
+import * as railway from './railway.js';
 
-const TOPICS = { mowing, stations, skills, world, hazards };
+const TOPICS = { mowing, stations, skills, world, hazards, railway };
 export const EFFECTS = {}, SOUNDS = {};
 for (const [topic, mod] of Object.entries(TOPICS)) {
   for (const [k, v] of Object.entries(mod.EFFECTS)) { if (EFFECTS[k]) console.warn(`effect "${k}" defined twice (${topic})`); EFFECTS[k] = v; }
