@@ -214,6 +214,17 @@ export class World {
       const z = side < 2 ? (side === 0 ? -1 : 1) * (h + out) : t * (h + 6);
       add(r.chance(0.75) ? 'tree' : 'bush', x, z, r.range(0, 6), { autumn: z < -h * 0.3 && r.chance(0.4) });
     }
+    // Wildflower spots: clumps on plain ground beside lawn, for the ambient life to draw.
+    this.flowerSpots = [];
+    for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
+      if (biomeAt(col, row) || MAP[row][col] === 'P') continue;
+      const [x, z] = blockCenter(col, row);
+      for (let i = 0; i < 10; i++) {
+        const fx = x + r.range(-4.6, 4.6), fz = z + r.range(-4.6, 4.6);
+        if (this.terrain.wet(fx, fz) > 0.05) continue;
+        this.flowerSpots.push([fx, this.height(fx, fz), fz]);
+      }
+    }
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2, d = Math.max(w, h) + r.range(22, 40);
       const hill = add('hill', Math.cos(a) * d, Math.sin(a) * d, r.range(0, 6), { color: r.pick(['#5fbf4a', '#4fae4a', '#7acb55']) });

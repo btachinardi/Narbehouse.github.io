@@ -15,6 +15,11 @@ import { Critter } from './critters.js';
 import { createRescue } from './rescue.js';
 import { createRailway } from './railway.js';
 import { createNarrator } from './narrator.js';
+import { createAmbient } from '../engine/ambient.js';
+import { AMBIENT } from '../content/ambient/index.js';
+import { build as buildModel } from '../kit/build.js';
+import { toonMaterial, makeToonMaterial } from '../kit/toon.js';
+import { MATERIALS } from '../content/materials.js';
 import { BABUR } from '../content/babur.js';
 import { build } from '../kit/build.js';
 import { rng } from '../kit/noise.js';
@@ -58,7 +63,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   let camAngle = Math.PI, camLook = new THREE.Vector3(), camGround = 0;
   const density = () => DENSITY[quality?.get?.().effective || 'high'] ?? 5;
   const rescue = createRescue(scene, { vfx, audio });
-  let critters = [], railway = null;
+  let critters = [], railway = null, ambient = null;
   const narrator = createNarrator({ speak: t => events.speak(t), caption: t => events.caption(t), talking: on => railway?.talk(on) });
   const animals = () => save.get('animals') || 'wander';
   const director = createDirector({ camera, caption: t => events.caption(t), speak: t => events.speak(t), onSkipHint: on => events.skipHint(on) });
@@ -74,6 +79,16 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     railway = createRailway(scene, world, { vfx, audio, onWait: () => narrator.first('trainWait') });
     narrator.bind(r.said);
     railway.setOpen(world.level + 1, false);
+    ambient?.dispose();
+    ambient = createAmbient({
+      scene, camera, THREE, build: buildModel, MODELS, MATERIALS, toonMaterial, makeToonMaterial,
+      height: (x, z) => world.height(x, z), normal: (x, z) => world.terrain.normal(x, z),
+      ponds: world.terrain.ponds, lawnAt: (x, z) => !!world.biomeHere(x, z), biomeAt: (x, z) => world.biomeHere(x, z),
+      flowers: world.flowerSpots, rng, calm: () => save.get('motion') === 'reduced',
+      quality: () => quality?.get?.().effective || 'high',
+      setSky: (a, b) => stage.setSky(a, b), sun: stage.sun, hemi: stage.hemi,
+      sceneOwnsSky: () => director.playing,
+    }, AMBIENT);
     stats = applyGear(statsFor(r.ranks), r.gear);
     if (!mower) mower = new Mower(scene, world);
     mower.setLook(gearLook(r.gear));
@@ -289,6 +304,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     sheep.forEach(s => s.animate(t, stats));
     critters.forEach(c => c.animate(t, animals()));
     railway?.update(dt, t, run ? mower : null, frozen || !run);
+    ambient?.update(dt, t, { mo: [mower.x, mower.z], cam: camera.position });
     if (!frozen && run && !director.playing) narrator.update(dt); else narrator.pause();
     rescue.update(dt, t);
     world.setPush([[mower.x, mower.z, stats.cutRadius + 0.6], ...sheep.slice(0, 3).map(s => [s.x, s.z, 0.6])]);
