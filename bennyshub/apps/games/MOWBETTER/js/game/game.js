@@ -105,7 +105,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   }
 
   /** One station object per open station; new ones rise out of the ground. */
-  function syncStations() {
+  function syncStations(waking = false) {
     const live = new Set(stations.map(s => s.id));
     for (const def of world.stations()) {
       if (live.has(def.id)) continue;
@@ -114,6 +114,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       const radius = def.kind === 'extractor' ? PAD_RADIUS * stats.padScale : PAD_RADIUS;
       obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, padHeight(def.pad, radius), world.height(...def.machine));
       stations.push({ id: def.id, kind: def.kind, def, obj });
+      if (waking) { obj.wake(); vfx.play('dock', { target: obj.machine }); }
     }
     for (const s of stations) if (s.kind === 'extractor') s.obj.radius = PAD_RADIUS * stats.padScale;
   }
@@ -414,7 +415,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       opened.edges.forEach(([x, z], i) => vfx.play('unlock', { x, z, y: 0.5, color: GRASS[opened.biome.grass].tip, delay: i * 0.25 }));
     };
     frozen = true;
-    syncStations();
+    syncStations(true);
     syncCritters(false);
     if (stats.golden) for (const at of opened.blocks) world.fields.get(at.join(','))?.sprinkleGolden(stats.golden, rand);
     syncBatteries(false);

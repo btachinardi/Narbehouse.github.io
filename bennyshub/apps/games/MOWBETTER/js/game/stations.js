@@ -59,7 +59,18 @@ class Station {
     return true;
   }
 
+  /** Rise out of the ground with a springy pop (a machine waking up on new land). */
+  wake() { this.waking = 0; }
+
   animate(dt, t, glow) {
+    if (this.waking !== undefined) {
+      this.waking += dt;
+      const k = Math.min(1, this.waking / 0.9), pop = 1 + Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.25;
+      const y = Math.min(1, k * 1.6);
+      this.machine.scale.set(pop * y, y * (2 - pop), pop * y);
+      this.pad.scale.set(this.radius * Math.min(1, k * 2), 1, this.radius * Math.min(1, k * 2));
+      if (k >= 1) { this.waking = undefined; this.machine.scale.set(1, 1, 1); this.pad.scale.set(this.radius, 1, this.radius); }
+    }
     this.pulse = glow ? 0.65 + 0.35 * Math.sin(t * 4) : 0.25;
     this.ring.material.color.copy(this.ringColor || (this.ringColor = this.ring.material.color.clone())).multiplyScalar(this.pulse);
   }
