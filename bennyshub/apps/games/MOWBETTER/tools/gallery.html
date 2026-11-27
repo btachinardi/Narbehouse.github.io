@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mow Better: model gallery</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #dff4ff; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  #labels div { position: absolute; transform: translate(-50%, 0); background: rgba(20, 30, 45, .78); color: #fff;
+    padding: 2px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap; }
+  #help { position: fixed; left: 12px; bottom: 12px; background: rgba(255,255,255,.88); padding: 8px 12px; border-radius: 8px; max-width: 60ch; }
+  #error { position: fixed; top: 12px; left: 12px; right: 12px; background: #b00020; color: #fff; padding: 12px; border-radius: 8px; white-space: pre-wrap; display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../js/vendor/three/three.module.js", "three/addons/": "../js/vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<div id="error"></div>
+<div id="help">
+  <b>Model gallery.</b> Every model in <code>js/content/models.js</code>, a few seeds each, plus a swatch row per material.
+  Options: <code>?model=tree</code> one model, <code>&amp;count=8</code> seeds, <code>&amp;spin=0</code> still,
+  <code>&amp;materials=0</code> hide swatches, <code>&amp;help=0</code> hide this box.
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '../js/engine/renderer.js';
+import { build } from '../js/kit/build.js';
+import { MODELS } from '../js/content/models.js';
+import { MATERIALS } from '../js/content/materials.js';
+
+const q = new URLSearchParams(location.search);
+const only = q.get('model'), count = Number(q.get('count') || (only ? 6 : 3));
+const spin = q.get('spin') !== '0', showMaterials = q.get('materials') !== '0' && !only;
+if (q.get('help') === '0') document.getElementById('help').remove();
+
+function fail(err) {
+  const el = document.getElementById('error');
+  el.style.display = 'block';
+  el.textContent = String(err && err.stack || err);
+  console.error(err);
+}
+window.addEventListener('error', e => fail(e.error || e.message));
+
+try {
+  const lowQuality = q.get('post') === '0' ? { isLightweight: () => true, rendererOptions: o => o, pixelRatio: r => r, subscribe: () => () => {} } : null;
+  const stage = createStage(document.getElementById('stage'), lowQuality);
+  const { scene, camera } = stage;
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshToonMaterial({ color: '#7fcf5a' }));
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  const rows = [], labels = [];
+  const ids = only ? [only] : Object.keys(MODELS);
+  ids.forEach(id => {
+    const spec = MODELS[id];
+    if (!spec) throw new Error(`No model "${id}". Models: ${Object.keys(MODELS).join(', ')}`);
+    const row = [];
+    for (let i = 0; i < count; i++) row.push({ label: count > 1 ? `${id} #${i + 1}` : id, obj: build(spec, { seed: 1000 + i * 7919 }).root });
+    rows.push(row);
+  });
+  if (showMaterials) {
+    const row = [];
+    for (const [id, def] of Object.entries(MATERIALS)) {
+      const swatch = build({ id: 'swatch-' + id, parts: [
+        { shape: 'sphere', size: [0.32], material: id, at: [-0.4, 0.34, 0] },
+        { shape: 'box', size: [0.5, 0.5, 0.5], material: id, at: [0.4, 0.27, 0] },
+      ] }).root;
+      row.push({ label: id, obj: swatch });
+    }
+    rows.push(row);
+  }
+
+  const cells = rows.flat(), gap = 2.8;
+  const cols = Math.max(1, Math.min(cells.length, Math.ceil(Math.sqrt(cells.length * 1.8))));
+  const lines = Math.ceil(cells.length / cols);
+  const box = new THREE.Box3(), size = new THREE.Vector3();
+  cells.forEach((item, i) => {
+    // Big models (houses, hills) shrink to fit their cell; the label says by how much.
+    box.setFromObject(item.obj).getSize(size);
+    const fit = Math.min(1, (gap * 0.85) / Math.max(size.x, size.z, size.y * 0.8));
+    if (fit < 1) { item.obj.scale.setScalar(fit); if (item.label) item.label += ` (×${fit.toFixed(2)})`; }
+    const c = i % cols, r = Math.floor(i / cols);
+    item.obj.position.set((c - (cols - 1) / 2) * gap, 0, (r - (lines - 1) / 2) * gap);
+    scene.add(item.obj);
+    const el = document.createElement('div');
+    el.textContent = item.label || '';
+    if (!item.label) el.style.display = 'none';
+    document.getElementById('labels').append(el);
+    labels.push({ el, obj: item.obj });
+  });
+  const span = Math.max(cols * gap * 0.62, lines * gap);
+  camera.position.set(0, span * 0.75 + 1.2, span * 1.05 + 2.5);
+  camera.lookAt(0, 0.5, 0.4);
+
+  const v = new THREE.Vector3();
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (spin) rows.flat().forEach((item, i) => { item.obj.rotation.y = t * 0.0004 + i * 0.7; });
+    stage.render();
+    const w = innerWidth, h = innerHeight;
+    for (const l of labels) {
+      v.copy(l.obj.position).setY(-0.15).project(camera);
+      l.el.style.left = ((v.x + 1) / 2 * w) + 'px';
+      l.el.style.top = ((1 - v.y) / 2 * h) + 'px';
+    }
+  }
+  requestAnimationFrame(frame);
+  window.galleryReady = true;
+} catch (err) { fail(err); }
+</script>
+</body>
+</html>

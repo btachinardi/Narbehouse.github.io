@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mow Better: effect preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; background: #8fd45a; }
+  #stage { position: fixed; inset: 0; }
+  #pops { position: fixed; inset: 0; pointer-events: none; }
+  .pop { position: absolute; left: 0; top: 0; font: 900 26px system-ui; color: #fff; -webkit-text-stroke: 2px #17324d; paint-order: stroke fill; }
+  #panel { position: fixed; left: 10px; top: 10px; bottom: 10px; width: 220px; overflow: auto; background: rgba(255,255,255,.9);
+    border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+  #panel button { text-align: left; padding: 6px 8px; border: 2px solid #17324d; border-radius: 8px; background: #fff; font: 600 14px system-ui; cursor: pointer; }
+  #panel button.on { background: #ffd23f; }
+  #name { position: fixed; right: 12px; top: 12px; background: #17324d; color: #fff; padding: 6px 12px; border-radius: 8px; font: 800 18px system-ui; }
+</style>
+<script src="../../../../shared/safe-audio.js"></script>
+<script type="importmap">
+{ "imports": { "three": "../js/vendor/three/three.module.js", "three/addons/": "../js/vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="pops"></div>
+<div id="panel"><b>Effects</b><small>Click to play. Sound starts after your first click.</small></div>
+<div id="name"></div>
+<script type="module">
+// Plays one effect from content/effects/ on a loop, beside Mo and an Extractor, with the
+// same context the game passes. ?effect=bonk&every=2.5&panel=0 (panel=0 for clean screenshots).
+import * as THREE from 'three';
+import { createStage } from '../js/engine/renderer.js';
+import { createVfx } from '../js/engine/vfx.js';
+import { EFFECTS } from '../js/content/effects/index.js';
+import { createAudio } from '../js/game/audio.js';
+import { build } from '../js/kit/build.js';
+import { MODELS } from '../js/content/models.js';
+import { Mower } from '../js/game/actors.js';
+import { Extractor } from '../js/game/stations.js';
+
+const q = new URLSearchParams(location.search);
+let current = q.get('effect') || 'bonk';
+const every = Number(q.get('every') || 2.5);
+if (q.get('panel') === '0') document.getElementById('panel').remove();
+
+const stage = createStage(document.getElementById('stage'), null);
+const { scene, camera } = stage;
+const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshToonMaterial({ color: '#7fcf5a' }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const world = { free: () => true, cut: () => ({ cells: 0, golden: 0, byGrass: {} }) };
+const mo = new Mower(scene, world);
+mo.reset(world, { x: 0, z: 0, heading: Math.PI * 0.8 });
+const ex = new Extractor(scene);
+ex.place(2.4, 0.6, 4.2, -1.2, 1.15);
+const sheep = build(MODELS.sheep, { seed: 4 }).root; sheep.position.set(-2, 0, 0.8); scene.add(sheep);
+camera.position.set(1.5, 4.2, 7.5); camera.lookAt(0.8, 0.6, 0);
+
+const pops = [];
+const hud = { popup(x, z, text, { color, size = 1, y = 1.2 } = {}) {
+  const el = document.createElement('div'); el.className = 'pop'; el.textContent = text;
+  if (color) el.style.color = color; el.style.fontSize = (26 * size) + 'px';
+  document.getElementById('pops').append(el); pops.push({ el, x, y, z, t: 0 });
+} };
+const audio = createAudio();
+const vfx = createVfx({ scene, camera, audio, hud, calm: () => false });
+vfx.use(EFFECTS);
+
+/** The context the game passes for each effect (see the comments in content/effects/). */
+function context(name) {
+  const heap = new THREE.Vector3(); mo.heap.getWorldPosition(heap);
+  return { target: ['sell', 'buy', 'dock', 'gulp'].includes(name) ? ex.machine : name === 'sheepDeliver' ? sheep : mo.model,
+    x: name === 'zoomTrail' ? mo.x - Math.sin(mo.heading) * 0.6 : mo.x, z: name === 'zoomTrail' ? mo.z - Math.cos(mo.heading) * 0.6 : mo.z,
+    heading: mo.heading, y: name === 'gulp' ? 2.2 : 0.2, to: heap, color: '#a6e05a', cells: 20, golden: 6,
+    text: '+128', radius: 2.2, duration: 1.6 };
+}
+function play() {
+  document.getElementById('name').textContent = current;
+  if (current === 'bonk') mo.bonk([[0, 1]]);
+  if (current === 'spin') mo.turbo();
+  if (current === 'gulp' || current === 'sell') { if (!ex.pipe) ex.connect(mo.x, mo.z); }
+  vfx.play(current, context(current));
+}
+for (const name of Object.keys(EFFECTS)) {
+  const b = document.createElement('button'); b.textContent = name;
+  b.onclick = () => { current = name; document.querySelectorAll('#panel button').forEach(x => x.classList.toggle('on', x === b)); play(); clock = 0; };
+  document.getElementById('panel')?.append(b);
+}
+
+let last = performance.now(), t = 0, clock = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+  if ((clock -= dt) <= 0) { clock = every; play(); }
+  if (mo.stun > 0) { mo.stun = Math.max(0, mo.stun - dt); mo.heading += dt * 4; }
+  mo.animate(dt, t, { cutting: current === 'cut', radius: 0.5, load: 0.5, color: '#a6e05a', charged: true, zooming: current === 'zoom' });
+  ex.animate(dt, t, true, current === 'gulp' || current === 'sell' ? '#a6e05a' : null, 1);
+  vfx.update(dt);
+  const s = vfx.shakeOffset();
+  camera.position.set(1.5, 4.2, 7.5); if (s) camera.position.add(s); camera.lookAt(0.8, 0.6, 0);
+  stage.render();
+  const v = new THREE.Vector3();
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i]; p.t += dt;
+    v.set(p.x, p.y + p.t * 1.3, p.z).project(camera);
+    p.el.style.transform = `translate(${(v.x + 1) / 2 * innerWidth}px, ${(1 - v.y) / 2 * innerHeight}px) translate(-50%, -50%)`;
+    p.el.style.opacity = String(Math.max(0, 1 - Math.max(0, p.t - 0.6) / 0.5));
+    if (p.t > 1.1) { p.el.remove(); pops.splice(i, 1); }
+  }
+}
+requestAnimationFrame(frame);
+window.fxReady = true;
+</script>
+</body>
+</html>
