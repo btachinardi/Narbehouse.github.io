@@ -329,7 +329,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     mower.critters = [...critters.map(c => c.obstacle), ...railway.obstacles()];
     world.growNear(mower.x, mower.z);
     const moved = mower.update(dt, stats, boost * toughGoing(), steer);
-    if (moved.event === 'bonk') { vfx.play('bonk', { target: mower.model, duration: 1.6 }); narrator.first('bonk'); }
+    if (moved.event === 'bonk') { vfx.play('bonk', { target: mower.model, duration: 1.6 }); narrator.first(mower.bumped?.kind === 'train' ? 'bumpTrain' : 'bonk'); }
     if ((moved.event === 'bonk' || moved.event === 'slide') && mower.bumped?.critter) {
       if (moved.event === 'bonk' || !mower.bumped.critter.scare) vfx.play('startle', { target: mower.bumped.critter.model, kind: mower.bumped.critter.kind });
       mower.bumped.critter.startle(mower.x, mower.z);

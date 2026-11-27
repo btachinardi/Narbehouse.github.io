@@ -12,6 +12,7 @@ export const BABUR = {
   shop: ['The Upgrades kiosk. Pick a line and buy its next step.', 'Steps with a diamond unlock something new.'],
   bonk: ['That fence stays where it is, Mo. Trust me, I know about staying put.'],
   trainWait: ['After you, Mo.'],
+  bumpTrain: ['Oof. I am not grass, Mo. Steer round me.'],
   splash: ['That is a pond, Mo. I only do bridges.'],
   tough: ['Tougher grass. Slower going. Sharper blades will help.'],
   unlock: {
