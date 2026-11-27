@@ -24,6 +24,11 @@ track, Babur rolls one stop further, and the next sleeping machine wakes up.
 - **New land = clearer track.** The rails run through the regions in unlock order, under
   the grass. Mowing a level uncovers the next piece of track. The unlock cutscene shows
   Babur puffing up to the new stop, and the fence comes down.
+- **A railway with junctions.** At the start Babur is stuck on one small loop round home.
+  Each region adds a loop, joined to the network at a junction that is buried in grass
+  until Mo clears it. When a level opens, the junction switches and Babur runs onto the new
+  loop. The rail map grows the same way the open land does, so it doubles as a map of
+  progress.
 - **Each region's Extractor wakes** when Babur arrives: its gauge flickers green.
 - **Tutorials are Babur's remarks**: one line per first time, spoken, never repeated as a
   scold.
@@ -37,6 +42,7 @@ track, Babur rolls one stop further, and the next sleeping machine wakes up.
 
 ## Still to build
 
-A train model and a rail track that grows clear as land opens; a sleeping look for
+A train model; rail loops and junctions laid along the unlock order, buried in grass until
+cleared, with a switch animation when a junction opens; a sleeping look for
 stations; a dawn wake-up scene (under 45 seconds, skippable); about 50 short lines.
 Whether Ben appears by name is the family's choice; the house is "the house".
