@@ -87,10 +87,16 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       const obj = def.kind === 'extractor' ? new Extractor(scene) : new Shop(scene);
       if (def.kind === 'extractor') obj.onGulp = ex => { vfx.play('gulp', { target: ex.machine, y: 2.2, color: dock?.flowing || '#7fd45a' }); };
       const radius = def.kind === 'extractor' ? PAD_RADIUS * stats.padScale : PAD_RADIUS;
-      obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, world.height(...def.pad), world.height(...def.machine));
+      obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, padHeight(def.pad, radius), world.height(...def.machine));
       stations.push({ id: def.id, kind: def.kind, def, obj });
     }
     for (const s of stations) if (s.kind === 'extractor') s.obj.radius = PAD_RADIUS * stats.padScale;
+  }
+  /** A pad rests on the highest ground under it, so no slope pokes through its disc. */
+  function padHeight([x, z], r) {
+    let h = -Infinity;
+    for (let i = 0; i <= 24; i++) { const a = i * 0.524, d = i === 0 ? 0 : i <= 12 ? r : r * 0.55; h = Math.max(h, world.height(x + Math.cos(a) * d, z + Math.sin(a) * d)); }
+    return h + 0.05;
   }
   const extractors = () => stations.filter(s => s.kind === 'extractor');
   function nearestExtractor(x, z) {
@@ -272,6 +278,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     world.setPush([[mower.x, mower.z, stats.cutRadius + 0.6], ...sheep.slice(0, 3).map(s => [s.x, s.z, 0.6])]);
     vfx.update(dt);
     moveCamera(dt);
+    world.updateLod(camera);
   }
 
   function simulate(dt) {

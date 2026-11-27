@@ -16,8 +16,9 @@ export const PAD_RADIUS = 1.15;
 
 function pad(color) {
   const group = new THREE.Group();
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.08, 40), toonMaterial(MATERIALS.painted, '#f4ead2'));
-  disc.position.y = 0.04;
+  // A raised platform: deep enough that a slope under it never shows through.
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.04, 0.5, 40), toonMaterial(MATERIALS.painted, '#f4ead2'));
+  disc.position.y = -0.15;
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.07, 8, 48),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.2) }));
   ring.rotation.x = Math.PI / 2;

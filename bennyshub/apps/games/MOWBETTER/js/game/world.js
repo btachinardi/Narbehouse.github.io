@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Field, CELL, terrainGeometry, groundUniforms, GROUND_LIGHT } from './field.js';
 import { createTerrain, blockCenter, stationPlaces } from './terrain.js';
 import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
+import { createCarpet } from './carpet.js';
 import { FENCE_INSET, blobShadow } from './actors.js';
 import { build } from '../kit/build.js';
 import { rng } from '../kit/noise.js';
@@ -101,6 +102,8 @@ export class World {
     this.terrain = createTerrain(seed);
     this.height = (x, z) => this.terrain.height(x, z);
     this.makeGround();
+    // Far grass over every lawn block; full grass replaces it near Mo and on open land.
+    this.carpet = createCarpet(scene, this.terrain, seed);
     this.makeLandmarks();
     this.makeFeatures();
   }
@@ -163,7 +166,9 @@ export class World {
   /** One ground mesh for the whole world, following the terrain, coloured from the biome map
    *  so wild ground blends across borders the same way the grass does. */
   makeGround() {
+    // Pushed slightly away in depth so lawn patches drawn on top of it never flicker.
     const mat = new THREE.ShaderMaterial({
+      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
       uniforms: { ...biomeUniforms(), ...groundUniforms() },
       vertexShader: `attribute float aWet; varying vec2 vWorld; varying vec3 vN; varying float vWet;
         void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xz; vN = normal; vWet = aWet; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -288,6 +293,7 @@ export class World {
       this.scene.add(f.group);
     }
     this.setDensity(this.density.fraction());
+    this.carpet?.setFull(this.fields.keys());
   }
 
   /** Open blocks and the ones touching them: the land Mo can reach soon. */
@@ -422,7 +428,24 @@ export class World {
 
   snapshots() { const out = {}; for (const k of this.open) out[k] = this.fields.get(k).snapshot(); return out; }
 
-  setDensity(fraction) { for (const f of this.fields.values()) f.setDensity(fraction * (this.near(f.key) ? 1 : 0.3)); }
+  setDensity(fraction) {
+    for (const f of this.fields.values()) f.setDensity(fraction);
+    this.carpet?.setVisible(fraction > 0.5);   // Low graphics drops the far grass
+  }
+
+  /** Per-frame grass detail for every block, from the camera's position. */
+  updateLod(camera) { for (const f of this.fields.values()) f.lod(camera); }
+
+  /** Drop the grass of blocks that are far away and hold nothing to keep (not open). */
+  pruneFields(x, z) {
+    const [nc, nr] = this.blockAt(x, z);
+    for (const [k, f] of this.fields) {
+      if (this.near(k) || COLS * ROWS <= 64) continue;
+      if (Math.max(Math.abs(f.at[0] - nc), Math.abs(f.at[1] - nr)) <= 5) continue;
+      this.scene.remove(f.group); f.dispose(); this.fields.delete(k);
+    }
+    this.carpet.setFull(this.fields.keys());
+  }
   setPush(list) { for (const f of this.fields.values()) f.push.forEach((v, i) => { const p = list[i]; p ? v.set(p[0], p[1], p[2], 1) : v.set(0, 0, 0, 0); }); }
 
   /** Let grass grow in around Mo as it travels (checked a few times a second). */
@@ -431,6 +454,7 @@ export class World {
     if (b === this.lastNear) return;
     this.lastNear = b;
     const before = this.fields.size;
+    this.pruneFields(x, z);
     this.syncFields({}, [x, z]);
     if (this.fields.size !== before) this.setDensity(this.density.fraction());
   }
@@ -441,6 +465,7 @@ export class World {
       f.update(t, 1 - (1 - f.grow) ** 3);
     }
     for (const w of this.waters) w.material.uniforms.uTime.value = t;
+    this.carpet.update(t);
     for (let i = this.fencesHeld ? -1 : this.dying.length - 1; i >= 0; i--) {
       const d = this.dying[i]; d.t += dt;
       d.g.position.y = -d.t * d.t * 3; d.g.scale.y = Math.max(0.01, 1 - d.t * 1.6);
@@ -457,6 +482,7 @@ export class World {
   dispose() {
     for (const f of this.fields.values()) { this.scene.remove(f.group); f.dispose(); }
     this.scene.remove(this.group, this.fenceGroup);
+    this.carpet.dispose();
   }
 }
 

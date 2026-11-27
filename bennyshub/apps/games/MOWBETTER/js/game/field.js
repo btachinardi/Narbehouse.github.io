@@ -12,6 +12,9 @@ import { GRASS } from '../content/grass.js';
 import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
 
 export const CELL = 0.2;
+/** Grass level of detail: full detail within LOD.x metres of the camera, thinning to LOD.z
+ *  of the blades by LOD.y metres. */
+export const LOD = new THREE.Vector3(12, 46, 0.1);
 const GOLD = new THREE.Color('#ffd23f');
 export const SUN = new THREE.Vector3(-12, 22, 10).normalize();
 const MUD = new THREE.Color('#6b5a3a');
@@ -19,6 +22,8 @@ const MUD = new THREE.Color('#6b5a3a');
 const BLADE_VERT = BIOME_GLSL + /* glsl */`
   uniform sampler2D uMask; uniform float uSize, uTime, uGrow, uHeight; uniform vec2 uOrigin;
   uniform vec4 uPush[4];
+  uniform vec3 uLod;       // near (m), far (m), share of blades kept at far
+  uniform float uBase;     // blades drawn at full detail (the quality setting's share)
   attribute vec4 aBlade;   // x, z (local), angle, height scale
   attribute vec2 aGround;  // ground height, slope light
   varying float vY; varying float vCut; varying float vGold; varying float vStripe; varying float vShade; varying float vGlow;
@@ -35,9 +40,17 @@ const BLADE_VERT = BIOME_GLSL + /* glsl */`
     vLight = light.rgb; vDark = biomeAt(uBiomeDark, world).rgb;
     // Where lawn meets plain ground the grass thins out along the same wobbling border.
     float lawn = smoothstep(0.25, 0.75, light.a);
+    // Level of detail: further from the camera fewer blades are drawn, each one wider, so the
+    // lawn stays covered. Blades are stored in random order, so dropping the highest
+    // instance numbers thins the lawn evenly, and the CPU's instance count matches it.
+    float dist = distance(cameraPosition.xz, world);
+    float keep = mix(1.0, uLod.z, smoothstep(uLod.x, uLod.y, dist));
+    float shown = 1.0 - smoothstep(keep * 0.94, keep, float(gl_InstanceID) / uBase);
+    float widen = min(2.6, inversesqrt(max(keep, 0.05)));
     // Alpha marks patches under ponds, rocks and pads: no blades there at all.
-    float tall = mix(0.07, uHeight * aBlade.w, h) * uGrow * (1.0 - step(0.5, m.a)) * lawn;
+    float tall = mix(0.07, uHeight * aBlade.w, h) * uGrow * (1.0 - step(0.5, m.a)) * lawn * shown;
     vec3 p = position;
+    p.x *= widen;
     vY = p.y;
     float c = cos(aBlade.z), s = sin(aBlade.z);
     p.xz = mat2(c, -s, s, c) * p.xz;
@@ -53,6 +66,8 @@ const BLADE_VERT = BIOME_GLSL + /* glsl */`
     p.y += aGround.x;
     vShade = (0.82 + 0.18 * c) * aGround.y;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    // Blades with nothing to show (bare patches, thinned out by distance) are dropped.
+    if (tall < 0.001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }`;
 
 const BLADE_FRAG = /* glsl */`
@@ -153,7 +168,6 @@ export class Field {
   makeGround() {
     this.groundMat = new THREE.ShaderMaterial({
       vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       uniforms: {
         ...biomeUniforms(), ...groundUniforms(),
         uMask: { value: this.texture }, uSize: { value: this.size }, uOrigin: { value: new THREE.Vector2(this.ox, this.oz) },
@@ -189,15 +203,33 @@ export class Field {
         uMask: { value: this.texture }, uSize: { value: this.size }, uTime: { value: 0 }, uGrow: { value: 0 },
         uOrigin: { value: new THREE.Vector2(this.ox, this.oz) },
         uHeight: { value: this.grass.height }, uPush: { value: this.push }, uGold: { value: GOLD },
+        uLod: { value: LOD }, uBase: { value: max },
       },
     });
+    // A bounding sphere around the block (instancing hides the real extent from three.js), so
+    // blocks behind the camera are skipped.
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < max; i += 37) { lo = Math.min(lo, ground[i * 2]); hi = Math.max(hi, ground[i * 2]); }
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (lo + hi) / 2, 0), this.size * 0.75 + (hi - lo) / 2 + 1);
     this.blades = new THREE.Mesh(geo, this.bladeMat);
-    this.blades.frustumCulled = false;
+    this.blades.frustumCulled = true;
+    this.density = 1;
     this.group.add(this.blades);
   }
 
-  /** Thin the blades without rebuilding: they were placed in random order. */
-  setDensity(fraction) { this.blades.geometry.instanceCount = Math.max(1, Math.floor(this.maxBlades * fraction)); }
+  /** The quality setting's share of blades (Low draws fewer). */
+  setDensity(fraction) { this.density = fraction; this.bladeMat.uniforms.uBase.value = Math.max(1, this.maxBlades * fraction); this.lod(null); }
+
+  /** Draw only as many blades as the nearest point of this block needs, given the camera. */
+  lod(camera) {
+    let keep = 1;
+    if (camera) {
+      const h = this.size / 2, dx = Math.max(0, Math.abs(camera.position.x - this.ox) - h), dz = Math.max(0, Math.abs(camera.position.z - this.oz) - h);
+      const d = Math.hypot(dx, dz), k = Math.min(1, Math.max(0, (d - LOD.x) / (LOD.y - LOD.x)));
+      keep = 1 + (LOD.z - 1) * k * k * (3 - 2 * k);
+    }
+    this.blades.geometry.instanceCount = Math.max(1, Math.ceil(this.maxBlades * this.density * keep));
+  }
 
   cellAt(x, z) {
     const half = this.size / 2;
