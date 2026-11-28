@@ -64,7 +64,7 @@ changes every part made of it. A part can override one form value with `form: {.
 - `MAP` is the world: one letter per 10 m block. Lawn letters are biomes; `H P F B` are
   landmarks. The layout is the progression: blocks open from `START`, cheapest biome
   first, nearest first, in growing groups per biome.
-- `STATIONS` places Extractors and the Upgrades kiosk on a block's side. The machine sits
+- `STATIONS` places Extractors (which also open the Upgrades card) and gear buildings on a block's side. Each stands on a stone floor where no grass grows (`terrain.js stationFloors`), and Babur's loop keeps clear of it. The machine sits
   outside the fence, so that side must face a landmark or the world's edge.
 
 ## Upgrades (`content/lines.js`) and skills (`content/skills.js`)

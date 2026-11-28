@@ -12,13 +12,14 @@ import { toonMaterial } from '../kit/toon.js';
 import { MODELS } from '../content/models.js';
 import { MATERIALS } from '../content/materials.js';
 import { BLOCK } from '../content/world.js';
-import { blockCenter } from './terrain.js';
+import { blockCenter, stationFloors, FLOOR_DEPTH } from './terrain.js';
 import { LEVELS } from './world.js';
 import { Spring } from '../engine/anim.js';
 
 const STEP = 0.5;          // metres between route samples
 const SPEED = 1.6;         // Babur's cruising speed
-const INSET = 3.1;         // how far inside the level's blocks the loop runs (clear of station pads)
+const INSET = 1.8;         // how far inside the level's blocks the loop runs
+const INSET_FLOOR = FLOOR_DEPTH + 0.65;   // on a side with a station floor: clear of it
 const CAR_GAP = 1.95;      // distance from the loco to its flatcar
 
 /** A closed rounded rectangle round a level's blocks, as points every STEP metres. */
@@ -28,7 +29,12 @@ function loopFor(blocks) {
     const [x, z] = blockCenter(...b);
     x0 = Math.min(x0, x - BLOCK / 2); x1 = Math.max(x1, x + BLOCK / 2); z0 = Math.min(z0, z - BLOCK / 2); z1 = Math.max(z1, z + BLOCK / 2);
   }
-  x0 += INSET; x1 -= INSET; z0 += INSET; z1 -= INSET;
+  // A side with a station's stone floor on it runs further in, so Babur never parks on a pad.
+  const floors = stationFloors();
+  const hits = (ax0, ax1, az0, az1) => floors.some(f => f.x1 > ax0 && f.x0 < ax1 && f.z1 > az0 && f.z0 < az1);
+  const inN = hits(x0, x1, z0, z0 + INSET_FLOOR) ? INSET_FLOOR : INSET, inS = hits(x0, x1, z1 - INSET_FLOOR, z1) ? INSET_FLOOR : INSET;
+  const inW = hits(x0, x0 + INSET_FLOOR, z0, z1) ? INSET_FLOOR : INSET, inE = hits(x1 - INSET_FLOOR, x1, z0, z1) ? INSET_FLOOR : INSET;
+  x0 += inW; x1 -= inE; z0 += inN; z1 -= inS;
   const r = Math.min(2.2, (x1 - x0) / 3, (z1 - z0) / 3);
   const path = new THREE.Path();
   path.moveTo(x0 + r, z0);
@@ -178,6 +184,8 @@ export function createRailway(scene, world, { vfx, audio, onWait }) {
     loops,
     setOpen,
     get position() { return at(s); },
+    /** Which way Babur faces (a yaw, like Mo's heading). */
+    get heading() { const q = at(s + 0.4), r = at(s - 0.4); return Math.atan2(q[0] - r[0], q[1] - r[1]); },
     talk(on) { talking = on; },
     whistle() { vfx.play('whistle', { target: loco.root }); },
     /** Put Babur at a point of its route nearest (x, z) and hold it there (cutscenes). */

@@ -17,6 +17,12 @@ export const MODELS = {
               { shape: 'sphere', size: [0.15, 0.17, 0.08], material: 'eye', at: [0.2, 0, 0], mirror: 'x',
                 parts: [{ shape: 'sphere', size: [0.075, 0.09, 0.05], material: 'skin', color: '#1b2233', at: [0, -0.01, 0.05] }] },
             ] },
+            // Eyelids in the body's colour, hinged at the top of the eyes: scale y 0 is open, 1 shut.
+            { name: 'lids', at: [0, 0.305, 0.565], parts: [
+              { shape: 'sphere', size: [0.162, 0.182, 0.1], material: 'painted', color, at: [0.2, -0.185, 0.012], mirror: 'x' },
+              // The lash line along each lid's lower edge, so a shut eye reads as shut.
+              { name: 'lash', shape: 'box', size: [0.26, 0.03, 0.03], material: 'skin', color: '#1b2233', at: [0.2, -0.3, 0.085], mirror: 'x' },
+            ] },
             { shape: 'box', size: [0.7, 0.12, 0.1], material: 'rubber', color: '#3d4654', at: [0, -0.13, 0.6] },
             // The antenna's group sits at its base, so the rig swings it from there.
             { name: 'antenna', at: [0.28, 0.31, -0.32], parts: [
@@ -164,7 +170,7 @@ export const MODELS = {
 
   shop: {
     id: 'shop',
-    description: 'The Upgrades station: a little kiosk with a striped awning.',
+    description: 'A little kiosk with a striped awning (once the Upgrades station; upgrades now open at the Extractor).',
     make: () => {
       const stripes = [];
       for (let i = 0; i < 6; i++) stripes.push({ shape: 'box', size: [0.3, 0.08, 1.05], material: 'painted',

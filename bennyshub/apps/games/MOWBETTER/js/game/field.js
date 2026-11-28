@@ -14,7 +14,7 @@ import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
 export const CELL = 0.2;
 /** Grass level of detail: full detail within LOD.x metres of the camera, thinning to LOD.z
  *  of the blades by LOD.y metres. */
-export const LOD = new THREE.Vector3(12, 46, 0.1);
+export const LOD = new THREE.Vector3(14, 52, 0.12);
 const GOLD = new THREE.Color('#ffd23f');
 export const SUN = new THREE.Vector3(-12, 22, 10).normalize();
 const MUD = new THREE.Color('#6b5a3a');
@@ -38,14 +38,17 @@ const BLADE_VERT = BIOME_GLSL + /* glsl */`
     vTip = tip.rgb; vGlow = tip.a; vBase = biomeAt(uBiomeBase, world).rgb;
     vec4 light = biomeAt(uBiomeLight, world);
     vLight = light.rgb; vDark = biomeAt(uBiomeDark, world).rgb;
-    // Where lawn meets plain ground the grass thins out along the same wobbling border.
-    float lawn = smoothstep(0.25, 0.75, light.a);
+    // Where lawn meets plain ground the grass gets shorter along the same wobbling border (never
+    // bare: every patch inside a block counts toward mowing it, so every patch shows).
+    float lawn = mix(0.6, 1.0, smoothstep(0.25, 0.75, light.a));
     // Level of detail: further from the camera fewer blades are drawn, each one wider, so the
     // lawn stays covered. Blades are stored in random order, so dropping the highest
     // instance numbers thins the lawn evenly, and the CPU's instance count matches it.
     float dist = distance(cameraPosition.xz, world);
     float keep = mix(1.0, uLod.z, smoothstep(uLod.x, uLod.y, dist));
-    float shown = 1.0 - smoothstep(keep * 0.94, keep, float(gl_InstanceID) / uBase);
+    // A wide band: a blade on its way out shrinks over several metres instead of popping, so a
+    // moving camera never shows a hard edge where the lawn thins.
+    float shown = 1.0 - smoothstep(keep * 0.7, keep, float(gl_InstanceID) / uBase);
     float widen = min(2.6, inversesqrt(max(keep, 0.05)));
     // Alpha marks patches under ponds, rocks and pads: no blades there at all.
     float tall = mix(0.07, uHeight * aBlade.w, h) * uGrow * (1.0 - step(0.5, m.a)) * lawn * shown;
@@ -273,6 +276,21 @@ export class Field {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const [cx, cz] = this.centerOf(i, j);
       if ((cx - x) ** 2 + (cz - z) ** 2 > r * r) continue;
+      const k = (j * n + i) * 4;
+      if (d[k + 3]) continue;
+      if (d[k]) this.remaining--;
+      d[k] = 0; d[k + 2] = 0; d[k + 3] = 255;
+      this.total--;
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  /** The same for a rectangle in world metres (a station's stone floor). */
+  blockRect(x0, z0, x1, z1) {
+    const n = this.n, d = this.data;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const [cx, cz] = this.centerOf(i, j);
+      if (cx < x0 || cx > x1 || cz < z0 || cz > z1) continue;
       const k = (j * n + i) * 4;
       if (d[k + 3]) continue;
       if (d[k]) this.remaining--;

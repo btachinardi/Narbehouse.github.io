@@ -234,8 +234,7 @@ export class Mower {
       this.rescue ? Math.sin(t * 2.2) * (floating ? 0.12 : 0.05) : 0);
     this.model.scale.setScalar(Math.max(1, radius / 0.5) ** 0.3 * (this.frameScale || 1));
     this.deck.rotation.y += this.asleep ? 0 : dt * (this.spin > 0 ? 60 : cutting ? 22 : 3);
-    const eyes = this.made?.parts?.eyes;
-    if (eyes) eyes.scale.y += ((this.asleep ? 0.12 : 1) - eyes.scale.y) * Math.min(1, dt * 6);
+    this.blinkLids(dt);
     this.body.rotation.z = this.stun > 0 ? Math.sin(t * 22) * 0.08 : Math.sin(t * 9) * 0.015;
     this.heap.visible = load > 0.01;
     const h = 0.25 + load * 1.1;
@@ -256,12 +255,44 @@ export class Mower {
     const [disc, bar] = this.deck.children;
     if (look.disc) meshOf(disc).material = makeToonMaterial(MATERIALS.metal, look.disc);
     if (look.blade) meshOf(bar).material = look.glow ? makeToonMaterial({ ...MATERIALS.glow, shade: { ...MATERIALS.glow.shade, glow: look.glow } }, look.blade) : makeToonMaterial(MATERIALS.metal, look.blade);
-    if (look.body) meshOf(this.body).material = makeToonMaterial(MATERIALS.painted, look.body);
+    if (look.body) {
+      const paint = makeToonMaterial(MATERIALS.painted, look.body);
+      meshOf(this.body).material = paint;
+      for (const lid of this.made.parts.lids?.children || []) { const m = meshOf(lid); if (m && !lid.name.startsWith('lash')) m.material = paint; }
+    }
     this.frameScale = look.scale || 1;
   }
 
-  /** Asleep: eyes shut, bulb dark, deck still (the wake-up scene). Waking gives a little hop. */
-  sleep(on) { if (this.asleep && !on) { this.bump = 0.8; this.rig.kickAll(5); } this.asleep = on; }
+  /** Asleep: eyes shut, bulb dark, deck still (the wake-up scene). Waking gives a little hop
+   *  and a double blink. */
+  sleep(on) {
+    if (this.asleep && !on) { this.bump = 0.8; this.rig.kickAll(5); this.blinks = [0.55, 0.95]; }
+    this.asleep = on;
+    if (on) this.lid = 1;
+  }
+
+  /** The eyelids: shut while asleep, else a quick blink every few seconds. A blink closes
+   *  and opens in 0.18 s, so it reads as a blink and never as a squint. */
+  blinkLids(dt) {
+    const lids = this.made?.parts?.lids;
+    if (!lids) return;
+    this.lid ??= 0;
+    this.blinks ??= [];
+    this.blinkClock = (this.blinkClock ?? 3) - dt;
+    if (this.blinkClock <= 0) { this.blinks.push(0); this.blinkClock = 2.5 + Math.random() * 3.5; }
+    let want = 0, active = false;
+    for (let i = this.blinks.length - 1; i >= 0; i--) {
+      const b = (this.blinks[i] -= dt);
+      if (b < -0.18) { this.blinks.splice(i, 1); continue; }
+      if (b <= 0) { active = true; want = Math.max(want, Math.sin(Math.PI * -b / 0.18)); }
+    }
+    // Asleep the lids sink shut; on waking they lift slowly, then blinks snap.
+    this.inBlink = active && !this.asleep && (this.inBlink || this.lid < 0.1);
+    if (this.inBlink) this.lid = want;
+    else this.lid += ((this.asleep ? 1 : 0) - this.lid) * Math.min(1, dt * (this.asleep ? 5 : 3.5));
+    lids.scale.y = Math.max(0.001, this.lid);
+    lids.visible = this.lid > 0.03;
+  }
   /** A gulp at the Extractor pulls on the heap. */
   gulp() { this.rig.kick('heap', 2.5); }
 }

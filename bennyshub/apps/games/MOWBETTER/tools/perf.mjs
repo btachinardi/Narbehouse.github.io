@@ -11,7 +11,10 @@ page.on('pageerror', e => console.log('[pageerror]', e.message));
 await page.goto(`http://127.0.0.1:${port}/bennyshub/apps/games/MOWBETTER/index.html${q}`);
 await page.waitForTimeout(5000);
 for (const k of ['Space', 'Enter', 'Space']) { await page.keyboard.press(k, { delay: 100 }); await page.waitForTimeout(600); }
-await page.waitForTimeout(15000);
+// A new game opens with the wake-up scene: skip it, so the sample is of play.
+await page.waitForTimeout(1500);
+await page.keyboard.press('Space', { delay: 100 });
+await page.waitForTimeout(8000);
 const sample = async label => console.log(label, JSON.stringify(await page.evaluate(() => new Promise(res => {
   const r = mowBetter.stage.renderer; r.info.autoReset = false; r.info.reset();
   requestAnimationFrame(() => requestAnimationFrame(() => {

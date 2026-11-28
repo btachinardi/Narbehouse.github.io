@@ -27,11 +27,10 @@ export const BIOMES = {
   K: { name: 'Candy Fields', grass: 'candy', rank: 4, sky: ['#ff9ad5', '#fff0f8'] },
 };
 
-/** Stations: a pad inside a lawn block, against one side, with its machine just over the
+/** Stations: an Extractor (it also opens Upgrades) or a gear building, with a pad inside a lawn block, against one side, with its machine just over the
  *  fence. side: n | s | e | w. along: where on that side, -1 .. 1. */
 export const STATIONS = [
-  { kind: 'extractor', block: [3, 5], side: 's', along: -0.7 },
-  { kind: 'shop', block: [3, 5], side: 's', along: 0.7 },
+  { kind: 'extractor', block: [3, 5], side: 's', along: 0 },
   { kind: 'extractor', block: [5, 4], side: 'e', along: 0 },    // by the barn
   { kind: 'extractor', block: [1, 4], side: 'w', along: 0 },    // by the woods
   { kind: 'extractor', block: [4, 1], side: 'w', along: 0.3 },  // by the pond

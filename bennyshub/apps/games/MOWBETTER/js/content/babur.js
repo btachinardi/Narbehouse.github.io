@@ -9,7 +9,7 @@ export const BABUR = {
   },
   binFull: ['Your bin is full. Nothing more goes in. I know the feeling.', 'Drive onto the Extractor pad, by the fence.'],
   dock: ['Stay on the pad. The Extractor does the rest.', 'Every gulp of grass turns into coins.'],
-  shop: ['The Upgrades kiosk. Pick a line and buy its next step.', 'Steps with a diamond unlock something new.'],
+  shop: ['Coins in, upgrades out. Pick a line and buy its next step.', 'Steps with a diamond unlock something new.'],
   bonk: ['That fence stays where it is, Mo. Trust me, I know about staying put.'],
   trainWait: ['After you, Mo.'],
   bumpTrain: ['Oof. I am not grass, Mo. Steer round me.'],

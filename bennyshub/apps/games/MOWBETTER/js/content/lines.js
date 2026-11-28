@@ -1,4 +1,4 @@
-/** Skill Lines: the upgrades, bought at the Upgrades station.
+/** Skill Lines: the upgrades, bought on the Upgrades card that opens at an Extractor.
  *
  * Each line is a straight row of tiers about one part of the game, so there is never a tree
  * to navigate: the player picks a line and buys its next tier. Tiers marked `milestone`

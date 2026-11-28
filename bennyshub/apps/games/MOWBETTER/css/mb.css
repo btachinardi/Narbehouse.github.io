@@ -51,7 +51,6 @@ body.live #hud, body.live #pauseBtn { display: block; }
 #hudLabels .station { position: absolute; left: 0; top: 0; font: 900 17px var(--font); color: var(--ink); background: var(--paper);
   border: 3px solid var(--ink); border-radius: 12px; padding: 3px 10px; white-space: nowrap; box-shadow: 0 4px 0 rgba(23, 50, 77, .3); }
 #hudLabels .station.extractor { background: #c9f7e9; }
-#hudLabels .station.shop { background: #ffe0bd; }
 #hudLabels .station.smith { background: #ffd2c2; }
 #hudLabels .station.workshop { background: #d4e8ff; }
 #hud .pointer { position: absolute; left: 0; top: 0; width: 56px; height: 56px; display: grid; place-items: center; font-size: 40px;
@@ -221,3 +220,28 @@ kbd { font: 800 14px var(--font); background: #fff; border: 2px solid var(--ink)
   #hud .name { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .card, #hud .skill.ready, #hud .bin.full, #banner.show { animation: none; } }
+
+/* A purchase shows where it happened: the lane flashes a ribbon, the new node pops, the chain
+   scrolls up one step when its window moves on, and the coins drop. */
+.item.lane { position: relative; }
+.lane .ribbon { position: absolute; z-index: 3; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-8deg); white-space: nowrap;
+  background: #2fbf5a; color: #fff; font: 900 17px var(--font); padding: 6px 12px; border-radius: 10px; border: 3px solid var(--ink);
+  box-shadow: 0 4px 0 rgba(23,50,77,.35); animation: ribbon 2.2s ease-out forwards; pointer-events: none; }
+@keyframes ribbon { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(.4); } 12% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(1.15); }
+  22% { transform: translate(-50%, -50%) rotate(-8deg) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%) rotate(-8deg); } }
+.item.lane.bought-now { animation: laneFlash 1s ease-out; }
+@keyframes laneFlash { 0% { box-shadow: 0 0 0 0 #ffe066; } 30% { box-shadow: 0 0 0 8px #ffe066; } 100% { box-shadow: 0 0 0 0 rgba(255,224,102,0); } }
+.chain.slide { animation: chainUp .7s cubic-bezier(.2,.8,.3,1.15); }
+@keyframes chainUp { from { transform: translateY(46px); } to { transform: none; } }
+.node.just .disc { animation: nodePop .8s ease-out .15s backwards; }
+.node.just.milestone .disc { animation-name: nodePopDiamond; }
+@keyframes nodePop { 0% { transform: scale(1.8); box-shadow: 0 0 0 14px #ffe066; background: #fff; } 55% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes nodePopDiamond { 0% { transform: rotate(45deg) scale(1.8); box-shadow: 0 0 0 14px #ffe066; background: #fff; } 55% { transform: rotate(45deg) scale(.9); } 100% { transform: rotate(45deg) scale(1); } }
+.node.just .tick { animation: nodePop .5s ease-out .5s backwards; }
+.wallet { position: relative; }
+.wallet.spent { animation: walletBump .5s ease-out; }
+@keyframes walletBump { 30% { transform: scale(1.12); background: #ffe9a8; } }
+.wallet .minus { position: absolute; right: 8px; top: 100%; color: #b3261e; font: 900 22px var(--font); animation: minus 1.6s ease-out forwards; pointer-events: none; }
+@keyframes minus { 0% { opacity: 0; transform: translateY(-14px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(22px); } }
+.detail.bought { background: #1f7a3a; }
+@media (prefers-reduced-motion: reduce) { .chain.slide, .node.just .disc, .node.just .tick, .lane .ribbon, .wallet.spent, .item.lane.bought-now { animation-duration: .01s; } .lane .ribbon { animation: none; } }

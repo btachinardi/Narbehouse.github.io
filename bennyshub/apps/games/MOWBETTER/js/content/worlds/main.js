@@ -67,8 +67,7 @@ const DIRS = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
  *  every region: no lawn block is more than a few blocks from one. */
 function draftStations() {
   const out = [
-    { kind: 'extractor', block: home, side: 's', along: -0.7 },
-    { kind: 'shop', block: home, side: 's', along: 0.7 },
+    { kind: 'extractor', block: home, side: 's', along: 0 },
   ];
   const near = (c, r) => out.some(s => Math.hypot(s.block[0] - c, s.block[1] - r) < 4.2);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {

@@ -7,7 +7,10 @@
  *  The land has hills and pond bowls (game/terrain.js); everything placed here sits on it. */
 import * as THREE from 'three';
 import { Field, CELL, terrainGeometry, groundUniforms, GROUND_LIGHT } from './field.js';
-import { createTerrain, blockCenter, stationPlaces } from './terrain.js';
+import { createTerrain, blockCenter, stationPlaces, stationFloors } from './terrain.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toonMaterial } from '../kit/toon.js';
+import { MATERIALS } from '../content/materials.js';
 import { BIOME_GLSL, biomeUniforms } from './biomemap.js';
 import { createCarpet } from './carpet.js';
 import { FENCE_INSET, blobShadow } from './actors.js';
@@ -106,6 +109,31 @@ export class World {
     this.carpet = createCarpet(scene, this.terrain, seed);
     this.makeLandmarks();
     this.makeFeatures();
+    this.makeFloors();
+  }
+
+  /** Flagstones under every station (terrain.js stationFloors), in two shades, merged into
+   *  two meshes for the whole world. Each stone sits on the ground under its centre. */
+  makeFloors() {
+    const r = rng(this.seed + 41), sets = [[], []], PITCH = 0.74;
+    for (const f of stationFloors()) {
+      const nx = Math.round((f.x1 - f.x0) / PITCH), nz = Math.round((f.z1 - f.z0) / PITCH);
+      const px = (f.x1 - f.x0) / nx, pz = (f.z1 - f.z0) / nz;
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const x = f.x0 + (i + 0.5) * px + r.range(-0.03, 0.03), z = f.z0 + (j + 0.5) * pz + r.range(-0.03, 0.03);
+        const g = new THREE.BoxGeometry(px - 0.09 - r.range(0, 0.05), 0.12, pz - 0.09 - r.range(0, 0.05));
+        g.rotateY(r.range(-0.05, 0.05));
+        g.translate(x, this.height(x, z) + r.range(-0.035, 0.0), z);
+        sets[r.chance(0.3) ? 1 : 0].push(g);
+      }
+    }
+    this.floors = sets.map((list, i) => {
+      if (!list.length) return null;
+      const mesh = new THREE.Mesh(mergeGeometries(list), toonMaterial(MATERIALS.stone, i ? '#b9b2a4' : '#cfc8b8'));
+      list.forEach(g => g.dispose());
+      this.group.add(mesh);
+      return mesh;
+    });
   }
 
   /** Ponds, rocks and animal homes inside lawn blocks (content/world.js FEATURES). */
@@ -177,6 +205,11 @@ export class World {
           // Fine streaks and soft patches, so distant grass looks like grass and not paint.
           float streak = biomeNoise(vec2(vWorld.x * 3.1 + vWorld.y * 1.3, vWorld.y * 0.7));
           vec3 col = biomeAt(uBiomeWild, vWorld).rgb * (0.86 + 0.12 * biomeNoise(vWorld * 0.45) + 0.1 * streak);
+          // Texture for wild ground: darker clumps, sun-dried patches and a fine speckle.
+          float clump = biomeNoise(vWorld * 1.6 + 3.0), dry = biomeNoise(vWorld * 0.21 + 11.0), speck = biomeNoise(vWorld * 7.3);
+          col *= 0.78 + 0.3 * smoothstep(0.25, 0.8, clump);
+          col = mix(col, col * vec3(1.12, 1.06, 0.72), smoothstep(0.58, 0.82, dry) * 0.55);
+          col *= 0.94 + 0.1 * step(0.7, speck);
           gl_FragColor = vec4(groundLight(col, vN, vWet), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -297,7 +330,7 @@ export class World {
       f.grow = this.open.size <= 1 ? 0 : 0.6;
       if (snapshots[k]) { f.restore(snapshots[k]); f.grow = 1; }
       f.key = k; f.at = [c, r];
-      for (const s of this.stations(true)) if (key(...s.block) === k) f.block(s.pad[0], s.pad[1], 1.25);
+      for (const fl of stationFloors()) f.blockRect(fl.x0, fl.z0, fl.x1, fl.z1);
       // Ponds keep a bare, muddy bank round the water so the dip into the bowl shows.
       for (const o of this.obstacles) if (o.block === k) f.block(o.x, o.z, o.kind === 'pond' ? o.r * 1.16 : o.r + 0.1);
       this.fields.set(k, f);
@@ -445,7 +478,7 @@ export class World {
   }
 
   /** Per-frame grass detail for every block, from the camera's position. */
-  updateLod(camera) { for (const f of this.fields.values()) f.lod(camera); }
+  updateLod(camera) { for (const f of this.fields.values()) f.lod(camera); this.carpet.lod(camera); }
 
   /** Drop the grass of blocks that are far away and hold nothing to keep (not open). */
   pruneFields(x, z) {

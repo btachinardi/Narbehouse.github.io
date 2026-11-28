@@ -1,6 +1,6 @@
 /** The game: one world, one Mo, and the loop
  *    mow → the bin fills → drive onto an Extractor → the pipe empties the bin into coins
- *    → drive onto the Upgrades pad → buy the next tier of a Skill Line.
+ *    → the Upgrades card opens right there → buy the next tier of a Skill Line.
  *  Mowing nearly all of the open land opens the next block of the world.
  *
  *  Nothing needs a quick press. Mo always drives forward and the player holds a switch to
@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { World, blockCenter } from './world.js';
 import { Mower, Sheep } from './actors.js';
-import { Extractor, Shop, Building, PAD_RADIUS } from './stations.js';
+import { Extractor, Building, PAD_RADIUS } from './stations.js';
 import { GEAR, gearAt, applyGear, gearLook } from '../content/gear.js';
 import { Critter } from './critters.js';
 import { createRescue } from './rescue.js';
@@ -93,7 +93,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (!mower) mower = new Mower(scene, world);
     mower.setLook(gearLook(r.gear));
     const [sx, sz] = blockCenter(...START);
-    mower.reset(world, r.mower, [sx, sz + 1.5]);
+    mower.reset(world, r.mower, [sx, sz - 0.3]);   // between Babur's loop and the Extractor's floor
     rand = rng(r.seed + 1);
     syncStations();
     syncSheep(true);
@@ -109,7 +109,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     const live = new Set(stations.map(s => s.id));
     for (const def of world.stations()) {
       if (live.has(def.id)) continue;
-      const obj = def.kind === 'extractor' ? new Extractor(scene) : def.kind === 'shop' ? new Shop(scene) : new Building(scene, def.kind);
+      const obj = def.kind === 'extractor' ? new Extractor(scene) : new Building(scene, def.kind);
       if (def.kind === 'extractor') obj.onGulp = ex => { vfx.play('gulp', { target: ex.machine, y: 2.2, color: dock?.flowing || '#7fd45a' }); };
       const radius = def.kind === 'extractor' ? PAD_RADIUS * stats.padScale : PAD_RADIUS;
       obj.place(def.pad[0], def.pad[1], def.machine[0], def.machine[1], radius, padHeight(def.pad, radius), world.height(...def.machine));
@@ -196,7 +196,8 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   function checkStations() {
     for (const s of stations) {
       if (!s.obj.arrived(mower.x, mower.z)) continue;
-      if (s.kind === 'extractor' && binTotal() <= 0) continue;
+      // An Extractor with nothing to empty still docks Mo when there is an upgrade to buy.
+      if (s.kind === 'extractor' && binTotal() <= 0 && !canAffordAny()) continue;
       dock = { station: s, phase: 'arrive' };
       mower.dockAt(s.obj.x, s.obj.z);
       mower.homeTo(null);
@@ -208,14 +209,12 @@ export function createGame(stage, { audio, quality, vfx, events }) {
   function updateDock(dt) {
     const s = dock.station;
     if (!mower.settled) return;
-    if (s.kind === 'shop') {
-      if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; narrator.first('shop'); saveNow(); events.openShop(); }
-      return;
-    }
     if (s.kind !== 'extractor') {
       if (dock.phase === 'arrive') { dock.phase = 'shopping'; frozen = true; saveNow(); events.openGear(s.kind); }
       return;
     }
+    if (dock.phase === 'shopping') return;
+    if (dock.phase === 'arrive' && binTotal() <= 0) { openUpgrades(); return; }
     if (dock.phase === 'arrive') { s.obj.connect(mower.x, mower.z, world.height(mower.x, mower.z)); dock.phase = 'pump'; dock.flowing = binColor(); narrator.first('dock'); return; }
     if (s.obj.connected && (dock.heapClock = (dock.heapClock ?? 0) - dt) < 0) { dock.heapClock = Math.max(0.16, 0.55 / (stats.pump / 75)); mower.gulp(); }
     if (!s.obj.connected) return;
@@ -238,8 +237,25 @@ export function createGame(stage, { audio, quality, vfx, events }) {
       if (sold > 0) { vfx.play('sell', { target: s.obj.machine, text: '+' + format(sold), y: 0 }); sold = 0; }
       run.bin = {};
       fullSaid = false;
-      undock();
+      if (canAffordAny()) openUpgrades();
+      else { const c = cheapestTier(); if (c) events.hint(`Next upgrade: ${format(c)} coins.`); undock(); }
     }
+  }
+
+  /** The bin is empty and coins are in: the pipe lets go and the Upgrades card opens. */
+  function openUpgrades() {
+    const s = dock.station.obj;
+    if (s.reaching) s.reaching = false;
+    dock.phase = 'shopping';
+    frozen = true;
+    narrator.first('shop');
+    saveNow();
+    events.openShop();
+  }
+  function cheapestTier() {
+    let best = Infinity;
+    for (const l of LINES) { const n = nextTier(l, run.ranks); if (!n.done && !n.locked) best = Math.min(best, n.cost); }
+    return best < Infinity ? best : null;
   }
 
   /** Leave the pad facing away from the machine. */
@@ -297,7 +313,7 @@ export function createGame(stage, { audio, quality, vfx, events }) {
     if (!world) return;
     world.update(dt, t);
     if (!frozen && run) simulate(dt);
-    for (const s of stations) s.obj.animate(dt, t, s.kind === 'extractor' ? binTotal() > 0 : s.kind === 'shop' ? canAffordAny() : canAffordGear(s.kind),
+    for (const s of stations) s.obj.animate(dt, t, s.kind === 'extractor' ? binTotal() > 0 || canAffordAny() : canAffordGear(s.kind),
       dock?.station === s && dock.phase === 'pump' ? dock.flowing : null, stats.pump / 75);
     const load = run ? binTotal() / stats.capacity : 0;
     mower.animate(dt, t, { cutting: !frozen && !dock && binRoom() > 0, radius: stats.cutRadius, load, color: binColor(),

@@ -1,8 +1,10 @@
-/** The two stations in the lawn's near corners. Each is a machine outside the fence and a
- *  round pad inside it. Driving onto a pad docks Mo there:
+/** Stations: a machine outside the fence and a round pad inside it, on a square of stone
+ *  floor with no grass, so mowing near a station never docks Mo by accident.
+ *  Driving onto a pad docks Mo there:
  *    Extractor  the pipe swings over Mo and swallows the bin in gulps: each gulp is a bulge
- *               (a deformation zone) sliding along the pipe's track into the machine.
- *    Upgrades   the lawn freezes and the Skill Lines card opens.
+ *               (a deformation zone) sliding along the pipe's track into the machine. Then
+ *               the lawn freezes and the Upgrades card opens, when there is one to buy.
+ *    Building   a gear building (Blade Smith, Frame Workshop) opens its Gear card.
  *  A pad only docks Mo again after Mo has driven off it. */
 import * as THREE from 'three';
 import { build } from '../kit/build.js';
@@ -171,10 +173,6 @@ export class Extractor extends Station {
     this.tank.position.y = -0.55 + lvl * 0.45;
     this.gauge.scale.x = flowing ? 0.3 + 0.7 * Math.abs(Math.sin(t * 6)) : 1;
   }
-}
-
-export class Shop extends Station {
-  constructor(scene) { super(scene, 'shop', 'shop', '#ff9a3a'); }
 }
 
 /** A gear building (Blade Smith, Frame Workshop): docking opens its Gear card. */
